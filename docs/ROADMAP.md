@@ -41,6 +41,9 @@ runtime used up to 0.1.x was retired in 0.2.x.
 - [ ] Write online progress back to each player's single-player save (opt-in in Options > Online;
   not yet tested with the game)
 - [ ] LAN / direct-IP rooms with more than two seats
+- [ ] Write online progress back to each player's single-player save
+- [ ] LAN / Direct IP rooms of 2-4 players from the menu, no sign-in (built; a real match, on one
+  PC and between PCs, is still to be tested)
 
 ## 3. Release
 

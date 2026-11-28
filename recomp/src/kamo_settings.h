@@ -25,6 +25,8 @@ struct Settings {
     std::string kirby_color;   // online: this player's Kirby colour, "RRGGBB"; empty = original
     bool show_names = true;    // online: players' names above their Kirbys
     bool copy_online_progress = false;  // online: a saved match's progress goes to the single-player save
+    bool lan = false;          // Play online opens on LAN / Direct IP rooms
+    std::string lan_host;      // the last LAN / Direct IP address joined, "ip:port"
 };
 
 Settings load_settings(const std::filesystem::path& dir);

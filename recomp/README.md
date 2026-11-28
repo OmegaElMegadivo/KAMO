@@ -62,6 +62,13 @@ cannot be joined. The host's input delay is chosen from the slowest ping, or set
 After a saved match, **Options > Online** can copy each player's own console save to their
 single-player save (off by default; command-line netplay never writes the `.sav`).
 
+**LAN / Direct IP** rooms (the button at the bottom right of Play online) need no server or
+sign-in. The host's UDP port (7777 or the next free one) carries the room and the match; PCs on
+the same network list the room (UDP broadcast on port 48777), and anyone can join by typing the
+host's address. Windows Firewall must let KAMO in on the host, and on every PC that lists rooms;
+from outside the host's network, forward
+that port to the host. See [`docs/MULTIPLAYER.md`](../docs/MULTIPLAYER.md).
+
 ### Direct IP from the command line (up to four players)
 
 Everyone uses the same session number. Player 1 hosts; the others connect to player 1:
