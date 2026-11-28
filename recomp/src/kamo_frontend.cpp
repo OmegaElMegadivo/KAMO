@@ -28,6 +28,7 @@
 
 #include "recomp_launcher.h"
 #include "launcher_netplay_seam.h"
+#include "launcher_udp_port.h"
 #include "recomp_net/host_relay.h"
 #include "recomp_net/lobby_client.h"
 
@@ -43,12 +44,18 @@
 
 #if defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
-#include <winsock2.h>
 #include <windows.h>
 #endif
 
 #ifndef KAMO_VERSION
 #define KAMO_VERSION "0.0.0"
+#endif
+
+// The online log as the player's system writes the path (see online_log).
+#if defined(_WIN32)
+#define KAMO_ONLINE_LOG "netplay\\online.log"
+#else
+#define KAMO_ONLINE_LOG "netplay/online.log"
 #endif
 
 namespace kamo {
@@ -61,6 +68,12 @@ const char* T(const char* es, const char* en) { return g_spanish ? es : en; }
 void detect_language() {
 #if defined(_WIN32)
     g_spanish = PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_SPANISH;
+#else
+    // The first of the system's preferred languages (macOS settings, or LANGUAGE / LANG).
+    if (SDL_Locale* locales = SDL_GetPreferredLocales()) {
+        g_spanish = locales[0].language && std::strcmp(locales[0].language, "es") == 0;
+        SDL_free(locales);
+    }
 #endif
 }
 
@@ -293,24 +306,11 @@ void heading(const char* text) {
 }
 
 // ---- network helpers --------------------------------------------------------------------
+// The first of 32 UDP ports from `preferred` that nothing on this PC holds (an exclusive bind
+// on all interfaces: recomp-ui's probe, the same on every system), else `preferred`.
 int free_udp_port(int preferred) {
-#if defined(_WIN32)
-    WSADATA wsa;
-    WSAStartup(MAKEWORD(2, 2), &wsa);
-    for (int port = preferred; port < preferred + 32; ++port) {
-        SOCKET s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-        if (s == INVALID_SOCKET) break;
-        sockaddr_in addr{};
-        addr.sin_family = AF_INET;
-        addr.sin_port = htons(static_cast<u_short>(port));
-        addr.sin_addr.s_addr = htonl(INADDR_ANY);
-        const bool ok = bind(s, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0;
-        closesocket(s);
-        if (ok) { WSACleanup(); return port; }
-    }
-    WSACleanup();
-#endif
-    return preferred;
+    const int port = launcher_udp_find_free_port(preferred, 32);
+    return port > 0 ? port : preferred;
 }
 
 // A private (RFC1918) IPv4 address: the only kind recomp-net's LAN discovery announces.
@@ -1054,7 +1054,7 @@ std::string lobby_error(Front& f) {
     const std::string code = e;  // the clear below empties e
     online_log("lobby error: %s", e);
     note(f, explain_lobby_error(e) + "\n" + T("(código: ", "(code: ") + e +
-                T(" · detalles en netplay\\online.log)", " · details in netplay\\online.log)"), true);
+                T(" · detalles en " KAMO_ONLINE_LOG ")", " · details in " KAMO_ONLINE_LOG ")"), true);
     if (f.np->clear_last_error) f.np->clear_last_error(f.np->ctx);
     return code;
 }
@@ -1787,7 +1787,7 @@ void screen_room(Front& f) {
             } catch (const std::exception& e) {
                 online_log("launch refused by KAMO: %s", e.what());
                 note(f, std::string(T("No se pudo empezar la partida: ", "The match could not start: ")) + e.what() +
-                            T(" (detalles en netplay\\online.log)", " (details in netplay\\online.log)"), true);
+                            T(" (detalles en " KAMO_ONLINE_LOG ")", " (details in " KAMO_ONLINE_LOG ")"), true);
                 if (lan_room) {  // the room keeps handing out the same launch: leave it, keep the note
                     leave_room(f);
                     f.screen = Screen::Online;
@@ -2236,16 +2236,30 @@ bool run_frontend(std::vector<std::string>& args, gbarecomp::RunOptions& options
     f.rom = load_rom_path(dir);
     f.screen = check_rom(f.rom).empty() ? Screen::Menu : Screen::Setup;
     note_online_copy(f);
-    // Under RecompLauncher the launcher installs updates; KAMO does not update itself.
+    // Under RecompLauncher the launcher installs updates; KAMO does not update itself. Only
+    // Windows copies update themselves; on macOS and Linux the update bar never shows.
+#if defined(_WIN32)
     const char* launcher = SDL_getenv("RECOMPLAUNCHER");
     if (!(launcher && launcher[0] == '1')) f.updater.start(std::filesystem::exists(dir / "unins000.exe"));
+#endif
 
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER | SDL_INIT_TIMER) != 0) {
         std::fprintf(stderr, "KAMO: cannot open the menu: %s\n", SDL_GetError());
         return false;
     }
+#if defined(__APPLE__)
+    // macOS offers OpenGL 3 only as a forward-compatible core profile (3.2 or newer); asked for
+    // 3.0 it gives 2.1, SDL refuses that and the menu cannot open.
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_FLAGS, SDL_GL_CONTEXT_FORWARD_COMPATIBLE_FLAG);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 2);
+    const char* glsl_version = "#version 150";
+#else
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+    const char* glsl_version = "#version 130";
+#endif
     SDL_Window* window = SDL_CreateWindow("KAMO", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 960, 640,
                                           SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
     SDL_GLContext gl = window ? SDL_GL_CreateContext(window) : nullptr;
@@ -2277,7 +2291,7 @@ bool run_frontend(std::vector<std::string>& args, gbarecomp::RunOptions& options
     }
     apply_style();
     ImGui_ImplSDL2_InitForOpenGL(window, gl);
-    ImGui_ImplOpenGL3_Init("#version 130");
+    ImGui_ImplOpenGL3_Init(glsl_version);
     f.logo = load_png(dir / "assets" / "kamo" / "logo.png");
     {
         const auto art = dir / "assets" / "kamo" / "menu";

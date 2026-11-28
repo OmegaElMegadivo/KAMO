@@ -76,7 +76,7 @@ void save_settings(const std::filesystem::path& dir, const Settings& s) {
         << "input_delay = " << s.input_delay << "\n"
         << "kirby_color = " << s.kirby_color << "\n"
         << "show_names = " << (s.show_names ? 1 : 0) << "\n"
-        << "copy_online_progress = " << (s.copy_online_progress ? 1 : 0) << "\n";
+        << "copy_online_progress = " << (s.copy_online_progress ? 1 : 0) << "\n"
         << "lan = " << (s.lan ? 1 : 0) << "\n"
         << "lan_host = " << s.lan_host << "\n";
 }

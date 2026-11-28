@@ -40,8 +40,6 @@ runtime used up to 0.1.x was retired in 0.2.x.
 - [ ] Host relay over ICE (no port to open on the host), or the server relay, for 3-4 players
 - [ ] Write online progress back to each player's single-player save (opt-in in Options > Online;
   not yet tested with the game)
-- [ ] LAN / direct-IP rooms with more than two seats
-- [ ] Write online progress back to each player's single-player save
 - [ ] LAN / Direct IP rooms of 2-4 players from the menu, no sign-in (built; a real match, on one
   PC and between PCs, is still to be tested)
 
@@ -50,5 +48,7 @@ runtime used up to 0.1.x was retired in 0.2.x.
 - [x] Windows build: installer and zip on GitHub Releases
 - [x] Automatic updates, checked and verified each time the menu opens: installed copies run the installer, portable copies swap their own files
 - [x] RecompLauncher support (`recomplauncher.json` in the zip)
-- [ ] macOS and Linux builds
+- [ ] macOS and Linux builds (the code, `tools/kamo_*.sh` and the build steps are in; not yet
+  built or played on either system)
+- [ ] Updates on macOS and Linux (they do not check yet; new versions come from Releases)
 - [ ] 1.0
