@@ -55,6 +55,8 @@ is on in Options, and then also lets a single-player window be reshaped.
 (public, or private with a password) for two to four players, or join one from the list.
 Everyone needs the same KAMO version and the same ROM; rooms of another version are shown but
 cannot be joined. The host's input delay is chosen from the slowest ping, or set in Options.
+After a saved match, **Options > Online** can copy each player's own console save to their
+single-player save (off by default; command-line netplay never writes the `.sav`).
 
 ### Direct IP from the command line (up to four players)
 
