@@ -49,6 +49,10 @@ picture over the whole window or screen, alone and online (patch
 `gbarecomp-0006-stretch-to-fill.patch`). The menu passes it when **Stretch to fill the screen**
 is on in Options, and then also lets a single-player window be reshaped.
 
+`--rom <kirby.gba>` (or `--no-menu`) boots straight into the game.
+`--linear-filter 1` scales the picture smoothly; KAMO's own `--hqx 2|3|4` first enlarges it with
+HQ2x-HQ4x (`gbarecomp-hqx.dll`, next to the executable). Options > Display and sound passes them.
+
 ## Online
 
 **Play online** uses rooms on the public lobby server (recomp-ui's lobby backend): create one
@@ -105,7 +109,8 @@ linked play needs that coverage.
 
 `tools/kamo_package.ps1 -BuildDir build-recomp` writes to `dist/`: the `KAMO` folder, the
 portable zip, the installer `KAMO-Setup-<version>.exe` (Inno Setup 6, `recomp/package/kamo-setup.iss`)
-and `SHA256SUMS.txt`. The version comes from `project()` in `recomp/CMakeLists.txt`. Publish the
+and `SHA256SUMS.txt`. The package carries `gbarecomp-hqx.dll` with its complete LGPL source in
+`third-party/hqx`. The version comes from `project()` in `recomp/CMakeLists.txt`. Publish the
 installer with every release: installed copies update themselves from the latest GitHub release
 (`recomp/src/kamo_update.cpp`). Never include a ROM, BIOS, save or anything from `generated/`.
 

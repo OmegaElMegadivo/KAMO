@@ -15,6 +15,8 @@ runtime used up to 0.1.x was retired in 0.2.x.
   checked in the game
 - [ ] True widescreen: more of each level visible on a 16:9 screen (needs a Kirby view policy for
   GBARecomp's wider view)
+- [ ] Image filters in Options: sharp pixels, smooth, HQ2x/HQ3x/HQ4x (built; not yet checked in
+  the game)
 - [ ] Game menu (Esc) translated; today only KAMO's menu is in Spanish and English
 - [x] The three multiplayer sub-games with four consoles (test `subgames`)
 - [ ] Coverage of the whole game, including bosses
