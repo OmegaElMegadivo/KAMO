@@ -61,6 +61,8 @@ const char* T(const char* es, const char* en) { return g_spanish ? es : en; }
 void detect_language() {
 #if defined(_WIN32)
     g_spanish = PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_SPANISH;
+    // The online match draws its own menu (F1) in the runtime; tell it the language.
+    _putenv_s("KAMO_LANG", g_spanish ? "es" : "en");
 #endif
 }
 
@@ -330,7 +332,11 @@ StartDelay start_delay(std::vector<int> rtts) {
     const bool hub = rtts.size() >= 2;
     const int path = hub ? (rtts[0] + rtts[1]) / 2 : rtts[0] / 2;
     const int frames = int(std::ceil(path / kFrameMs)) + (hub ? 1 : 0);
-    return {std::clamp(frames, 3, 10), path};
+    // The lobby's ping runs through its server and overstated a 40 ms link as 175 ms in a real
+    // match, which started it at the cap and kept it there: start no higher than 7 and let the
+    // controller raise it when inputs really arrive late.
+    constexpr int kStartDelayMax = 7;
+    return {std::clamp(frames, 3, kStartDelayMax), path};
 }
 
 // The match's own delay controller (recomp-net) keeps adjusting the delay while playing. A
@@ -1750,11 +1756,11 @@ void screen_options(Front& f) {
             ImGui::TextDisabled("%s", T("Teclas mientras juegas.", "Keys while you play."));
             struct Shortcut { const char* keys; const char* es; const char* en; };
             static const Shortcut shortcuts[] = {
-                {"Esc", "Menú del juego (y volver al menú principal)", "Game menu (and back to the main menu)"},
-                {"Start + Select", "Menú del juego con mando", "Game menu on a gamepad"},
+                {"F1 / Esc", "Menú del juego (y volver al menú principal)", "Game menu (and back to the main menu)"},
+                {"Start + Select", "Menú del juego con mando (o pulsa un stick)", "Game menu on a gamepad (or click a stick)"},
                 {"Alt + Enter", "Pantalla completa", "Full screen"},
                 {"Shift + F1..F9", "Guardado rápido en la ranura 1-9 (solo)", "Quick save to slot 1-9 (alone)"},
-                {"F1..F9", "Cargar la ranura 1-9 (solo)", "Load slot 1-9 (alone)"},
+                {"F2..F9", "Cargar la ranura 2-9 (solo)", "Load slot 2-9 (alone)"},
                 {"Shift + P", "Pausa (solo)", "Pause (alone)"},
                 {"Tab", "Acelerar mientras la mantienes (solo)", "Fast forward while held (alone)"},
                 {"F", "Mostrar FPS (y la conexión, online)", "Show FPS (and the connection, online)"},
@@ -1772,8 +1778,8 @@ void screen_options(Front& f) {
                 ImGui::EndTable();
             }
             ImGui::Spacing();
-            ImGui::TextWrapped("%s", T("Online: Esc o cerrar la ventana guarda la partida y vuelve al menú; se continúa desde la sala.",
-                                       "Online: Esc or closing the window saves the match and returns to the menu; continue it from the room."));
+            ImGui::TextWrapped("%s", T("Online: F1 abre el menú (la partida sigue). \"Guardar y salir\" o cerrar la ventana guarda la partida de todos y vuelve al menú; se continúa desde la sala. Esc no sale.",
+                                       "Online: F1 opens the menu (the match keeps running). \"Save and leave\" or closing the window saves the match for everyone and returns to the menu; continue it from the room. Esc does not leave."));
             ImGui::EndTabItem();
         }
         if (ImGui::BeginTabItem("Online")) {

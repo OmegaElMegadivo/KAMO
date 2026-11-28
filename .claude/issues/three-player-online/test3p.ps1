@@ -5,7 +5,13 @@
 # as real players do (needs NAT hairpinning on this PC's router); by default KAMO_LOCAL_PEER=1
 # makes them dial 127.0.0.1, which tests the lobby and the match without the router.
 param([int]$Players = 3, [int]$Wait = 20, [int]$Row = 1, [string]$From = "$env:LOCALAPPDATA\Programs\KAMO",
-      [string]$Bin = "", [switch]$Public)
+      [string]$Bin = "", [switch]$Public, [switch]$Sound)
+# Windows go to a secondary monitor when there is one (the primary is the user's), and the
+# test is muted unless -Sound.
+Add-Type -AssemblyName System.Windows.Forms
+$screen = [System.Windows.Forms.Screen]::AllScreens | Where-Object { -not $_.Primary } | Select-Object -First 1
+if (-not $screen) { $screen = [System.Windows.Forms.Screen]::PrimaryScreen }
+$ox = $screen.Bounds.X; $oy = $screen.Bounds.Y
 if (-not $Bin) { $Bin = "$PSScriptRoot\..\..\..\build-recomp" }
 $s = $PSScriptRoot; $b = (Resolve-Path $Bin).Path; $t = "$env:TEMP\kamo-3p"
 $env:KAMO_LOCAL_PEER = if ($Public) { $null } else { "1" }
@@ -13,6 +19,7 @@ Get-Process KAMO -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$
 Start-Sleep 1; Remove-Item -Recurse -Force $t -ErrorAction SilentlyContinue; New-Item -ItemType Directory $t | Out-Null
 Copy-Item "$b\KAMO.exe","$b\*.dll" $t; Copy-Item -Recurse "$b\assets" $t; Copy-Item "$From\rom.cfg", "$From\netplay_secret" $t
 $env:SDL_VIDEODRIVER = $null
+$env:SDL_AUDIODRIVER = if ($Sound) { $null } else { "dummy" }
 $names = "a","b","c","d" | Select-Object -First $Players
 $ids = @{}; $x = 0
 foreach ($n in $names) {
@@ -20,7 +27,7 @@ foreach ($n in $names) {
     $ids[$n] = $p.Id; Start-Sleep 2
 }
 Start-Sleep 2
-$pos = @{ a = @(0,0); b = @(980,0); c = @(0,700); d = @(980,700) }
+$pos = @{ a = @($ox,$oy); b = @(($ox+960),$oy); c = @($ox,($oy+540)); d = @(($ox+960),($oy+540)) }
 foreach ($n in $names) { & "$s\move.ps1" -ProcId $ids[$n] -X $pos[$n][0] -Y $pos[$n][1] }
 function Tap($n, $x, $y) { & "$s\click.ps1" -X $x -Y $y -ProcId $ids[$n]; Start-Sleep -Milliseconds 600; & "$s\click.ps1" -X $x -Y $y -ProcId $ids[$n]; Start-Sleep -Milliseconds 900 }
 Start-Sleep 3

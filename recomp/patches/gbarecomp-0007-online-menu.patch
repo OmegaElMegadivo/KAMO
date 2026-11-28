@@ -1,0 +1,414 @@
+--- a/src/runtime/host_window.h
++++ b/src/runtime/host_window.h
+@@ -165,6 +165,13 @@
+     void set_net_readout(const char* text, int quality);
+     // A centred banner over the game until cleared with "" or null (netplay waits).
+     void set_alert(const char* text);
++    // KAMO: a menu drawn over an online match. F1, Select+Start or a stick click opens and
++    // closes it; Esc only closes it (online, Esc never leaves the match). The caller sets the
++    // rows (null title disables the menu) and acts on Events::menu_pick / menu_step. While it
++    // is open the game receives no buttons.
++    void set_overlay_menu(const char* title, const char* const* rows, int count, const char* hint);
++    bool overlay_menu_open() const;
++    void close_overlay_menu();
+     bool assist_tools_enabled() const;
+     int  fast_forward_multiplier() const;
+ 
+@@ -226,6 +233,10 @@
+         // dispatch boundary), never mid-frame.
+         int      save_slot = 0;
+         int      load_slot = 0;
++        // KAMO overlay menu: the row chosen (Enter / A), or the row changed with left/right
++        // (menu_step -1 or +1). -1 = nothing this pump.
++        int      menu_pick = -1;
++        int      menu_step = 0;
+         // Optional, edge-triggered solar controls from config.ini [KeyMap].
+         // They have no built-in bindings; recomp-ui exposes them only for
+         // cartridges that declare a solar sensor.
+--- a/src/runtime/host_window.cpp
++++ b/src/runtime/host_window.cpp
+@@ -535,6 +535,13 @@
+     std::string  net_text;              // online connection line under the readout
+     int          net_quality = 0;       // 0 good, 1 fair, 2 poor (the dot's colour)
+     std::string  alert_text;            // centred banner (netplay: a player is not answering)
++    // KAMO overlay menu (online matches): see HostWindow::set_overlay_menu.
++    bool         omenu_enabled = false;
++    bool         omenu_open = false;
++    bool         omenu_release_wait = false; // keep buttons from the game until released
++    int          omenu_sel = 0;
++    std::string  omenu_title, omenu_hint;
++    std::vector<std::string> omenu_rows;
+     std::string  title;                 // base window title (readout restores it)
+     Uint32       fps_window_start = 0;
+     int          fps_presents = 0;
+@@ -1483,6 +1490,110 @@
+     ov.text(x + pad, y + pad, size, {255, 236, 150, 255}, text, OverlayAlign::Left, OverlaySpace::Drawable);
+ }
+ 
++// KAMO: the online menu, over a dimmed game image.
++void draw_overlay_menu(Backend* b, HostOverlay& ov) {
++    if (!b->omenu_open || b->omenu_rows.empty() || !ov.text_supported()) return;
++    const auto rect = ov.game_rect();
++    ov.fill_rect(rect.x, rect.y, rect.width, rect.height, 0, {8, 4, 20, 150}, OverlaySpace::Drawable);
++    const float size = std::clamp(rect.height * 0.052f, 13.0f, 44.0f);
++    const float title_size = size * 1.25f;
++    float hint_size = size * 0.72f;
++    const float pad = size * 0.6f, row_h = size * 1.7f;
++    float w = ov.text_width(b->omenu_title.c_str(), title_size, OverlaySpace::Drawable);
++    for (const auto& row : b->omenu_rows)
++        w = std::max(w, ov.text_width(row.c_str(), size, OverlaySpace::Drawable) + size * 2.0f);
++    w = std::max(w, ov.text_width(b->omenu_hint.c_str(), hint_size, OverlaySpace::Drawable));
++    w = std::min(w + pad * 4.0f, rect.width * 0.94f);
++    // The hint shrinks to fit a narrow window.
++    const float hint_w = ov.text_width(b->omenu_hint.c_str(), hint_size, OverlaySpace::Drawable);
++    if (hint_w > w - pad * 2.0f && hint_w > 0.0f) hint_size *= (w - pad * 2.0f) / hint_w;
++    const float h = pad * 2.0f + title_size + pad * 1.5f + row_h * b->omenu_rows.size() + pad + hint_size + pad * 1.5f;
++    const float x = rect.x + (rect.width - w) * 0.5f;
++    const float y = rect.y + std::max(0.0f, (rect.height - h) * 0.5f);
++    ov.fill_rect(x - 3, y - 3, w + 6, h + 6, pad + 3, {255, 214, 120, 200}, OverlaySpace::Drawable);
++    ov.fill_rect(x, y, w, h, pad, {34, 18, 64, 245}, OverlaySpace::Drawable);
++    const float cx = x + w * 0.5f;
++    float ty = y + pad * 2.0f;
++    ov.text(cx, ty, title_size, {255, 236, 150, 255}, b->omenu_title.c_str(), OverlayAlign::Center,
++            OverlaySpace::Drawable);
++    ty += title_size + pad * 1.5f;
++    for (int i = 0; i < static_cast<int>(b->omenu_rows.size()); ++i) {
++        const bool sel = i == b->omenu_sel;
++        if (sel)
++            ov.fill_rect(x + pad, ty, w - pad * 2.0f, row_h, row_h * 0.5f, {255, 120, 170, 235},
++                         OverlaySpace::Drawable);
++        ov.text(cx, ty + (row_h - size) * 0.5f, size,
++                sel ? OverlayColor{255, 255, 255, 255} : OverlayColor{225, 215, 245, 235},
++                b->omenu_rows[i].c_str(), OverlayAlign::Center, OverlaySpace::Drawable);
++        ty += row_h;
++    }
++    ty += pad;
++    ov.text(cx, ty, hint_size, {200, 190, 230, 220}, b->omenu_hint.c_str(), OverlayAlign::Center,
++            OverlaySpace::Drawable);
++}
++
++// KAMO: keys and buttons for the online menu. True when the event belongs to it (the game then
++// never sees it). Esc never reaches the caller as "quit" while the menu is enabled.
++bool overlay_menu_event(Backend* b, const SDL_Event& e, HostWindow::Events& ev) {
++    if (!b->omenu_enabled) return false;
++    const int n = static_cast<int>(b->omenu_rows.size());
++    auto set_open = [b](bool open) {
++        if (open == b->omenu_open) return;
++        b->omenu_open = open;
++        b->omenu_sel = 0;
++        b->omenu_release_wait = true;
++    };
++    if (e.type == SDL_KEYDOWN) {
++        const SDL_Keycode k = e.key.keysym.sym;
++        if (k == SDLK_F1 && !(e.key.keysym.mod & KMOD_SHIFT)) {
++            if (!e.key.repeat) set_open(!b->omenu_open);
++            return true;
++        }
++        if (k == SDLK_ESCAPE) {
++            if (!e.key.repeat) set_open(false);
++            return true;
++        }
++        if (!b->omenu_open || n <= 0) return false;
++        switch (k) {
++            case SDLK_UP: case SDLK_w: b->omenu_sel = (b->omenu_sel + n - 1) % n; break;
++            case SDLK_DOWN: case SDLK_s: b->omenu_sel = (b->omenu_sel + 1) % n; break;
++            case SDLK_LEFT: case SDLK_a: ev.menu_pick = b->omenu_sel; ev.menu_step = -1; break;
++            case SDLK_RIGHT: case SDLK_d: ev.menu_pick = b->omenu_sel; ev.menu_step = 1; break;
++            case SDLK_RETURN: case SDLK_KP_ENTER: case SDLK_SPACE:
++                if (!e.key.repeat) ev.menu_pick = b->omenu_sel;
++                break;
++            default: break;
++        }
++        return true;
++    }
++    if (e.type == SDL_KEYUP) return b->omenu_open;
++    if (e.type == SDL_CONTROLLERBUTTONDOWN) {
++        const Uint8 bt = e.cbutton.button;
++        SDL_GameController* pad = SDL_GameControllerFromInstanceID(e.cbutton.which);
++        const bool chord = pad &&
++            ((bt == SDL_CONTROLLER_BUTTON_START && SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_BACK)) ||
++             (bt == SDL_CONTROLLER_BUTTON_BACK && SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_START)));
++        if (chord || bt == SDL_CONTROLLER_BUTTON_LEFTSTICK || bt == SDL_CONTROLLER_BUTTON_RIGHTSTICK ||
++            bt == SDL_CONTROLLER_BUTTON_GUIDE) {
++            set_open(!b->omenu_open);
++            return true;
++        }
++        if (!b->omenu_open || n <= 0) return false;
++        switch (bt) {
++            case SDL_CONTROLLER_BUTTON_DPAD_UP: b->omenu_sel = (b->omenu_sel + n - 1) % n; break;
++            case SDL_CONTROLLER_BUTTON_DPAD_DOWN: b->omenu_sel = (b->omenu_sel + 1) % n; break;
++            case SDL_CONTROLLER_BUTTON_DPAD_LEFT: ev.menu_pick = b->omenu_sel; ev.menu_step = -1; break;
++            case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: ev.menu_pick = b->omenu_sel; ev.menu_step = 1; break;
++            case SDL_CONTROLLER_BUTTON_A: ev.menu_pick = b->omenu_sel; break;
++            case SDL_CONTROLLER_BUTTON_B: case SDL_CONTROLLER_BUTTON_START: set_open(false); break;
++            default: break;
++        }
++        return true;
++    }
++    if (e.type == SDL_CONTROLLERBUTTONUP) return b->omenu_open;
++    return false;
++}
++
+ void draw_host_chrome(Backend* b, HostOverlay& ov, bool menu_open) {
+     if (menu_open) return;
+     draw_fps(b, ov);
+@@ -1492,6 +1603,7 @@
+     draw_pad_toggle(b, ov);
+     draw_menu_button(b, ov);
+     draw_engine_long_press(b, ov);
++    draw_overlay_menu(b, ov);
+ }
+ 
+ void render_host_layers(Backend* b) {
+@@ -1501,7 +1613,7 @@
+     const bool menu_open = false;
+ #endif
+     const bool chrome = !menu_open &&
+-        (b->host_overlay || b->fps_readout || (b->pad_visible && b->touch_controls) ||
++        (b->host_overlay || b->fps_readout || !b->alert_text.empty() || b->omenu_open || (b->pad_visible && b->touch_controls) ||
+          pad_toggle_available(b) || touch_input_enabled(b));
+     if (!chrome && !menu_open) return;
+ 
+@@ -1744,6 +1856,12 @@
+         recomp_runtime_ui_open(ui);
+         return true;
+     }
++    // KAMO: F1 opens and closes the settings menu as well.
++    if (e.type == SDL_KEYDOWN && e.key.keysym.scancode == SDL_SCANCODE_F1 &&
++        !(e.key.keysym.mod & KMOD_SHIFT)) {
++        if (e.key.repeat == 0) runtime_ui_toggle(ui);
++        return true;
++    }
+     // A focused text field owns the keyboard. ImGui already saw this event
+     // (ImGui_ImplSDL2_ProcessEvent runs first in pump()), so the field is
+     // receiving the keystrokes; mapping them to navigation as well would move
+@@ -3373,6 +3491,24 @@
+     if (!open_ || !impl_) return;
+     static_cast<Backend*>(impl_)->alert_text = text ? text : "";
+ }
++void HostWindow::set_overlay_menu(const char* title, const char* const* rows, int count, const char* hint) {
++    if (!open_ || !impl_) return;
++    auto* b = static_cast<Backend*>(impl_);
++    b->omenu_enabled = title != nullptr;
++    if (!b->omenu_enabled) { b->omenu_open = false; return; }
++    b->omenu_title = title;
++    b->omenu_hint = hint ? hint : "";
++    b->omenu_rows.assign(rows, rows + std::max(count, 0));
++    if (b->omenu_sel >= count) b->omenu_sel = 0;
++}
++bool HostWindow::overlay_menu_open() const {
++    return open_ && impl_ && static_cast<const Backend*>(impl_)->omenu_open;
++}
++void HostWindow::close_overlay_menu() {
++    if (!open_ || !impl_) return;
++    auto* b = static_cast<Backend*>(impl_);
++    if (b->omenu_open) { b->omenu_open = false; b->omenu_release_wait = true; }
++}
+ 
+ void HostWindow::service_events() {
+     if (!open_ || !impl_) return;
+@@ -3428,6 +3564,7 @@
+         }
+         if (runtime_ui_event(b, e)) continue;
+ #endif
++        if (overlay_menu_event(b, e, ev)) continue;
+         if (e.type == SDL_QUIT) {
+             ev.quit = true;
+         } else if (e.type == SDL_APP_WILLENTERBACKGROUND ||
+@@ -3691,6 +3828,14 @@
+         keys &= static_cast<uint16_t>(~touch_buttons);
+     }
+     ev.keyinput = keys;
++    // KAMO: the online menu keeps every button from the game, and after it closes until the
++    // player lets go (so the A that chose "Continue" is not a jump).
++    if (b->omenu_open) {
++        ev.keyinput = 0x03FFu;
++    } else if (b->omenu_release_wait) {
++        if ((keys & 0x03FFu) == 0x03FFu) b->omenu_release_wait = false;
++        else ev.keyinput = 0x03FFu;
++    }
+ #if defined(GBARECOMP_RUNTIME_UI)
+     if (b->runtime_ui && recomp_runtime_ui_is_open(b->runtime_ui))
+         ev.keyinput = 0x03FFu;
+@@ -3872,6 +4017,9 @@
+ bool HostWindow::fps_readout() const { return false; }
+ void HostWindow::set_net_readout(const char* /*text*/, int /*quality*/) {}
+ void HostWindow::set_alert(const char* /*text*/) {}
++void HostWindow::set_overlay_menu(const char*, const char* const*, int, const char*) {}
++bool HostWindow::overlay_menu_open() const { return false; }
++void HostWindow::close_overlay_menu() {}
+ bool HostWindow::assist_tools_enabled() const { return true; }
+ int HostWindow::fast_forward_multiplier() const { return 4; }
+ 
+--- a/src/runtime/multiplayer_runner.cpp
++++ b/src/runtime/multiplayer_runner.cpp
+@@ -8,6 +8,7 @@
+ #include <algorithm>
+ #include <chrono>
+ #include <cstdio>
++#include <cstdlib>
+ #include <fstream>
+ #include <stdexcept>
+ 
+@@ -153,6 +154,9 @@
+         int delay = 0;
+         long long lead_sum = 0; unsigned lead_n = 0; int lead_min = 1 << 20;     // this second
+         long long w_lead_sum = 0; unsigned w_lead_n = 0; int w_lead_min = 1 << 20; // this window
++        // KAMO: how many frames each seat's inputs trail the newest seat (network transit plus
++        // a PC that cannot keep up; every PC runs at the pace of the slowest one).
++        double behind_sum[4] = {}; unsigned behind_n = 0;
+     } net;
+     const auto net_summary = [&](const char* when) {
+         if (!launch.log_line || !net.seconds) return;
+@@ -167,7 +171,20 @@
+             ping, net.delay,
+             static_cast<unsigned long long>(net.replay), double(net.replay) / net.seconds,
+             unsigned(net.stalls), net.wait_max, net.fair, net.poor);
+-        launch.log_line(line);
++        std::string text = line;
++        if (net.behind_n) {
++            const unsigned seats = std::min(launch.player_count, 4u);
++            text += " | inputs behind (frames):";
++            for (unsigned s = 0; s < seats; ++s) {
++                char seat[32];
++                std::snprintf(seat, sizeof(seat), " P%u %.1f%s", s + 1, net.behind_sum[s] / net.behind_n,
++                              s == launch.local_seat ? " (you)" : "");
++                text += seat;
++            }
++        }
++        launch.log_line(text);
++        for (double& v : net.behind_sum) v = 0;
++        net.behind_n = 0;
+         net.seconds = net.rtt_n = net.rtt_max = net.wait_max = net.poor = net.fair = 0;
+         net.fps_sum = 0; net.fps_min = 1e9; net.rtt_sum = net.replay = 0; net.stalls = 0;
+         net.w_lead_sum = 0; net.w_lead_n = 0; net.w_lead_min = 1 << 20;
+@@ -176,16 +193,65 @@
+     bool closing=false;
+     bool waiting_logged=false;
+     auto last_present=GbaNetplayPacer::Clock::now();
++    // KAMO: the online menu (F1). The match cannot pause: it keeps running underneath.
++    // KAMO's menu sets KAMO_LANG=es for Spanish.
++    const bool spanish=[] { const char* l=std::getenv("KAMO_LANG"); return l && l[0]=='e' && l[1]=='s'; }();
++    const auto L=[spanish](const char* es,const char* en) { return std::string(spanish ? es : en); };
++    int menu_state=-1;
++    const auto refresh_menu=[&] {
++        const int state=(window.fullscreen() ? 1 : 0)|(window.fps_readout() ? 2 : 0)|(window.volume()<<2);
++        if (state==menu_state) return;
++        menu_state=state;
++        const std::string rows[]={
++            L("Seguir jugando","Keep playing"),
++            L("Pantalla completa: ","Full screen: ")+(window.fullscreen() ? L("sí","on") : L("no","off")),
++            L("Mostrar FPS y conexión: ","Show FPS and connection: ")+(window.fps_readout() ? L("sí","on") : L("no","off")),
++            L("Volumen:  < ","Volume:  < ")+std::to_string(window.volume())+"% >",
++            L("Guardar y salir al menú","Save and leave to the menu")};
++        const char* items[5]; for (int i=0;i<5;++i) items[i]=rows[i].c_str();
++        window.set_overlay_menu(L("Menú - la partida sigue en marcha","Menu - the match keeps running").c_str(),items,5,
++            L("Flechas: elegir   Enter / A: aceptar   F1 / Esc / B: cerrar",
++              "Arrows: choose   Enter / A: select   F1 / Esc / B: close").c_str());
++    };
++    refresh_menu();
++    const auto leave=[&](const char* how) {
++        if (closing) return;
++        closing=true; match.request_checkpoint();
++        if (launch.log_line) launch.log_line(std::string("leaving (")+how+"): saving the match with every player");
++    };
++    std::string previous_alert;
+     while (true) {
+         if (launch.pump_lobby) launch.pump_lobby();
+         const auto events=window.pump();
+         if (events.terminating) return 0; // keep the previous durable pair
+         if (events.quit) {
+-            if (closing || match.phase()==GbaNetplayMatch::Phase::Starting) return 0;
+-            closing=true; match.request_checkpoint();
++            if (closing || match.phase()==GbaNetplayMatch::Phase::Starting) {
++                if (launch.log_line) launch.log_line("window closed again: left without saving");
++                return 0;
++            }
++            leave("window closed");
+         }
+-        if (events.save_slot && match.phase()==GbaNetplayMatch::Phase::Running) {
+-            closing=true; match.request_checkpoint();
++        if (events.save_slot && match.phase()==GbaNetplayMatch::Phase::Running) leave("save key");
++        if (events.menu_pick>=0) {
++            const int step=events.menu_step;
++            switch (events.menu_pick) {
++            case 0: if (!step) window.close_overlay_menu(); break;
++            case 1: window.set_fullscreen(window.fullscreen() ? 0 : 1); break;
++            case 2: window.set_fps_readout(!window.fps_readout()); break;
++            case 3: {
++                const int v=window.volume();
++                window.set_volume(step ? std::clamp(v+step*10,0,100) : (v>=100 ? 0 : std::min(v+10,100)));
++                break;
++            }
++            case 4:
++                if (!step) {
++                    window.close_overlay_menu();
++                    if (match.phase()==GbaNetplayMatch::Phase::Starting) return 0;
++                    leave("menu");
++                }
++                break;
++            }
++            refresh_menu();
+         }
+         buttons=static_cast<std::uint16_t>(~events.keyinput&0x3ff);
+         if (events.toggle_fullscreen) window.set_fullscreen(window.fullscreen() ? 0 : 1);
+@@ -232,6 +298,19 @@
+                 net.w_lead_sum += net.lead_sum; net.w_lead_n += net.lead_n;
+                 if (have_lead) net.w_lead_min = std::min(net.w_lead_min, lead_min);
+                 net.lead_sum = 0; net.lead_n = 0; net.lead_min = 1 << 20;
++                {   // KAMO: input tips per seat; this seat's own tip is its tick plus the delay.
++                    const unsigned seats = std::min(launch.player_count, 4u);
++                    long long tips[4] = {}; bool ok = true; long long newest = 0;
++                    for (unsigned s = 0; s < seats && ok; ++s) {
++                        if (s == launch.local_seat) { tips[s] = (long long)st.sim_tick + st.delay; }
++                        else { rnet_u32 t = 0; ok = rnet_session_remote_tip(match.transport(), int(s), &t) != 0; tips[s] = t; }
++                        newest = s ? std::max(newest, tips[s]) : tips[s];
++                    }
++                    if (ok) {
++                        for (unsigned s = 0; s < seats; ++s) net.behind_sum[s] += double(newest - tips[s]);
++                        ++net.behind_n;
++                    }
++                }
+                 const unsigned transit = unsigned(std::max(0.0, (int(st.delay) - 1 - lead) * 1000.0 / 59.7275));
+                 const int quality = (rtt > 160 || stalls >= 2 || fps < 50 || (have_lead && lead_min < 0)) ? 2 :
+                                     (rtt > 80 || stalls >= 1 || replayed > 20 || fps < 57 ||
+@@ -284,23 +363,34 @@
+         const auto title=boot.title+" - "+status;
+         if (title!=previous_title) {
+             window.set_title(title.c_str()); previous_title=title;
+-            // The same news over the game: the title bar is hidden in fullscreen.
+             if (connection.phase==GbaConnectionPhase::Reconnecting) {
+-                window.set_alert(("Waiting for "+gba_netplay_seat_names(connection.seats)+" - "+
+-                    std::to_string((connection.grace_remaining_ms+999)/1000)+" s").c_str());
+                 if (launch.log_line && !waiting_logged) {
+                     launch.log_line("waiting for "+gba_netplay_seat_names(connection.seats)+" (no input received)");
+                     waiting_logged=true;
+                 }
+             } else {
+-                window.set_alert("");
+                 if (waiting_logged && connection.phase==GbaConnectionPhase::Connected && launch.log_line)
+                     launch.log_line("every player is answering again");
+                 waiting_logged=false;
+             }
+         }
++        {   // The same news over the game: the title bar is hidden in fullscreen.
++            refresh_menu();
++            std::string alert;
++            if (connection.phase==GbaConnectionPhase::Reconnecting) {
++                std::string who=gba_netplay_seat_names(connection.seats);
++                if (spanish)
++                    for (auto at=who.find("player ");at!=std::string::npos;at=who.find("player ",at))
++                        who.replace(at,7,"jugador ");
++                alert=L("Esperando al ","Waiting for ")+who+" - "+std::to_string((connection.grace_remaining_ms+999)/1000)+" s";
++            } else if (closing || (match.checkpoint_pending() && !boot.finish_tick)) {
++                alert=L("Guardando la partida con todos...","Saving the match with everyone...");
++            }
++            if (alert!=previous_alert) { window.set_alert(alert.c_str()); previous_alert=alert; }
++        }
+         // While the match waits no frame arrives to carry that banner: show the last one again.
+-        if (connection.phase==GbaConnectionPhase::Reconnecting && now-last_present>=std::chrono::milliseconds(250)) {
++        if ((connection.phase==GbaConnectionPhase::Reconnecting || closing || window.overlay_menu_open()) &&
++            now-last_present>=std::chrono::milliseconds(250)) {
+             if (const auto* pixels=presentation->pixels()) {
+                 window.present(pixels,presentation->width(),presentation->height());
+                 last_present=now;
