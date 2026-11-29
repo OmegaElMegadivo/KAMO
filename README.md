@@ -39,7 +39,7 @@ reproduced by the GBARecomp runtime.
 |---|---|
 | Single player | ✅ Playable |
 | Online co-op, 2 players (public and private rooms) | ✅ Tested between two PCs |
-| Online co-op, 3–4 players | 🧪 Testing: the host's UDP port must be reachable (UPnP or forwarded) |
+| Online co-op, 3–4 players | 🧪 Testing: no port to open (direct ICE links, 0.6.0); not yet played between real PCs |
 | LAN / Direct IP rooms, 2–4 players, no sign-in | 🧪 Testing: not yet played in a real match |
 | Continue an online match | ✅ |
 | Installer and automatic updates | ✅ |
@@ -160,6 +160,8 @@ generated from the ROM, or screenshots of the game.
   [recomp-net](https://github.com/RetroPortingToolKit/recomp-net) and
   [rbengine](https://github.com/RetroPortingToolKit/rbengine) (MIT). KAMO also carries
   recomp-net 0.1.12's LAN room module, unchanged (`recomp/patches/recomp-net-0002-lan-room.patch`).
+- [libjuice](https://github.com/paullouisageneau/libjuice) by Paul-Louis Ageneau (MPL-2.0),
+  built into recomp-net unchanged: the ICE links that connect online players with no port to open.
 - [hqx](https://github.com/grom358/hqx) by Maxim Stepin and Cameron Zemek (LGPL-2.1-or-later),
   included in GBARecomp: the HQ2x/HQ3x/HQ4x image filters, shipped as the separate, replaceable
   `gbarecomp-hqx.dll` with its source.

@@ -104,16 +104,18 @@ from the command line for up to four players (see [`recomp/README.md`](../recomp
 
 The lobby server picks the route when the host starts:
 
-- **Two players**: the route the server names for two seats; no port forwarding is needed.
-- **Three or four players**: the **host carries the match**. Its PC binds its UDP port (7777 or
-  the next free one) and relays every guest's input to the others; the guests dial it. The
-  server names this route "over ICE", which KAMO's build does not include, so KAMO keeps the
-  host relay over plain UDP (`recomp/patches/recomp-net-0001-host-relay-without-ice.patch`).
-  The host's port must be reachable: KAMO opens it with UPnP or NAT-PMP when the router allows,
-  otherwise the host forwards it by hand. The room's **Connection** line shows the port, how it
-  was opened and how many guests reach it; a guest's line says whether it reaches the host.
-  **Start match** waits until every guest reaches the host's port (a match that cannot
-  connect would otherwise hang on "Connecting").
+- **The host carries the match over ICE** (0.6.0): while the room waits, every guest connects a
+  direct link to the host with ICE (libjuice, STUN hole punching through both routers), and the
+  match runs over those same links: the host relays every guest's input to the others. **No
+  port is opened, mapped or forwarded on any PC** (no UPnP). KAMO builds recomp-net with
+  `RNET_ENABLE_ICE=ON`, and `recomp/patches/gbarecomp-0012-ice-host-relay.patch` hands the
+  connected links to GBARecomp's match (`rnet_lobby_ice_take_*`,
+  `rnet_session_start_ice_hub_adopt` / `rnet_session_adopt_ice_agent`). The room's
+  **Connection** line says how many players are connected; **Start match** waits until all are.
+  There is no TURN server: a network that blocks direct links (some mobile or office networks,
+  symmetric NAT on both sides) cannot connect; another player can host then.
+- A build without ICE keeps the older route: the host's UDP port, opened with UPnP or forwarded
+  (`recomp/patches/recomp-net-0001-host-relay-without-ice.patch`).
 - **Input delay**: the match starts at no more than 7 frames (the lobby's ping runs through its
   server and overstates a direct link), and the delay controller may climb to 10 frames with
   three or four players (`recomp/patches/recomp-net-0003-delay-cap.patch`).

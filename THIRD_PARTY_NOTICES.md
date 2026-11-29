@@ -72,6 +72,17 @@ The recompiled build links SDL2 and zlib from the MSYS2 MinGW toolchain (license
 the GCC runtime libraries (`libgcc_s_seh-1.dll`, `libstdc++-6.dll`, `libwinpthread-1.dll`), which
 are covered by the GCC Runtime Library Exception..
 
+## libjuice
+
+Online rooms connect every player to the host with ICE (STUN hole punching), so no port has to be
+opened or mapped on any router. That uses libjuice (https://github.com/paullouisageneau/libjuice)
+by Paul-Louis Ageneau, version 1.7.2, unchanged, built statically into recomp-net when KAMO
+builds with `RNET_ENABLE_ICE=ON`. libjuice is licensed under the Mozilla Public License 2.0
+(https://www.mozilla.org/MPL/2.0/); its full text is `libjuice-LICENSE.txt` in the `licenses`
+folder of each download. Its source code is available at
+https://github.com/paullouisageneau/libjuice/archive/refs/tags/v1.7.2.tar.gz, the exact archive
+the build uses (SHA-256 `75159867c4a5a689a6559e11aa0d30c9eba12ce73a4ae3d898b521467e1f635d`).
+
 ## hqx
 
 The HQ2x, HQ3x and HQ4x image filters use hqx (https://github.com/grom358/hqx), Copyright (C) 2003

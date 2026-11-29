@@ -32,8 +32,8 @@ runtime used up to 0.1.x was retired in 0.2.x.
 - [x] Online lobby: public and private rooms, up to four players, UDP relay
 - [x] Two players between real PCs over the internet
 - [x] Shared match saves, and continuing the newest one (`--continue-online`)
-- [ ] Four players between real PCs (rooms of 3-4 now launch over the host relay and play on
-  one PC; across networks the host's UDP port must be reachable: UPnP or a forwarded port)
+- [ ] Four players between real PCs (rooms of 3-4 launch over the host relay and play on one PC;
+  since 0.6.0 over ICE, with no port to open: to be played between real PCs)
 - [x] Continue a match from the room
 - [x] Room chat, host crown, and a connection line in the room (0.4.0)
 - [x] Connection readout in the game (F) and an online log with 30 s summaries (0.4.0)
@@ -41,7 +41,9 @@ runtime used up to 0.1.x was retired in 0.2.x.
 - [x] Each player's Kirby colour, seen by everyone
 - [ ] Names above the Kirbys (beta: off by default, Options > Your Kirby)
 - [ ] The same colour for your Kirby when playing alone
-- [ ] Host relay over ICE (no port to open on the host), or the server relay, for 3-4 players
+- [x] Host relay over ICE: no port to open or UPnP on any PC (0.6.0; not yet tested between
+  real PCs)
+- [ ] TURN or the server relay for networks that block direct ICE links
 - [x] Fixes from a real three-PC match: a silent player ends the match after 20 s with a banner,
   rooms of 3+ start only once everyone reaches the host, delay capped (start 7, 10 for 3+),
   online.log and crash.log say what failed (0.5.1)

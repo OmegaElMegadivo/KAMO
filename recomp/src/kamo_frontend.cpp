@@ -29,6 +29,7 @@
 #include "recomp_launcher.h"
 #include "launcher_netplay_seam.h"
 #include "launcher_udp_port.h"
+#include "recomp_net/host_ice.h"
 #include "recomp_net/host_relay.h"
 #include "recomp_net/lobby_client.h"
 
@@ -812,6 +813,8 @@ const char* transport_name(gbarecomp::GbaNetplayTransport t) {
     case gbarecomp::GbaNetplayTransport::Pair: return "direct pair";
     case gbarecomp::GbaNetplayTransport::Hub: return "host hub (this PC carries the match)";
     case gbarecomp::GbaNetplayTransport::HubGuest: return "guest of the host hub";
+    case gbarecomp::GbaNetplayTransport::IceHub: return "host hub over ICE (this PC carries the match, no port)";
+    case gbarecomp::GbaNetplayTransport::IceGuest: return "guest of the host hub over ICE";
     }
     return "?";
 }
@@ -1062,12 +1065,11 @@ std::string explain_lobby_error(const char* e) {
     if (is("bad_password") || is("wrong_password")) return T("Contraseña incorrecta.", "Wrong password.");
     if (is("lobby_full") || is("full")) return T("La sala está llena.", "The room is full.");
     if (is("ice_not_connected") || is("host_relay_unproven"))
-        return T("Un jugador no pudo conectarse con el anfitrión. Espera a que el estado de conexión diga que "
-                 "todos llegan y pulsa Empezar partida otra vez. Si no llegan, el anfitrión debe activar UPnP "
-                 "en su router o abrir su puerto UDP.",
-                 "A player could not connect to the host. Wait until the connection status says everyone can "
-                 "reach the host, then press Start match again. If they cannot, the host must turn on UPnP on "
-                 "the router or forward the UDP port.");
+        return T("Un jugador no pudo conectarse con el anfitrión. Espera a que la línea Conexión diga que "
+                 "todos están conectados y pulsa Empezar partida otra vez. Si alguien no conecta nunca, "
+                 "prueba con otro anfitrión.",
+                 "A player could not connect to the host. Wait until the Connection line says everyone is "
+                 "connected, then press Start match again. If someone never connects, try another host.");
     if (is("missing_endpoints"))
         return T("El servidor no envió las direcciones de la partida. Pulsa Empezar partida otra vez.",
                  "The server sent no match addresses. Press Start match again.");
@@ -1683,6 +1685,11 @@ void draw_chat(Front& f, const std::string& host_name, float height) {
 // proven it reaches it. Without that the match cannot connect (the server starts it anyway and
 // every window hangs on "Connecting"), so the host's Start waits for it.
 bool host_relay_ready() {
+    // Host relay over ICE (the default): every guest's link to the host is connected. No port is
+    // opened on any PC; the waiting room connects one ICE link per guest.
+    RNetHostIceStatus ice{};
+    if (rnet_lobby_host_ice_status(&ice) && ice.role == 1)
+        return ice.peer_count > 0 && ice.completed == ice.peer_count;
     RNetHostRelayStatus st{};
     if (!rnet_lobby_host_relay_status(&st) || st.role != 1) return false;
     if (!st.port.done || !st.port.endpoint[0]) return false;
@@ -1696,6 +1703,15 @@ bool host_relay_ready() {
     return guests > 0 && proven == guests;
 }
 
+// The host's Start waits for this: over ICE (every room the lobby runs that way) every guest's
+// link is connected, whatever the room's size; otherwise rooms of three or more wait until
+// every guest reaches the host's UDP port (two-seat rooms take the server's route).
+bool links_ready(int count) {
+    RNetHostIceStatus ice{};
+    if (rnet_lobby_host_ice_status(&ice) && ice.role == 1) return host_relay_ready();
+    return count < 3 || host_relay_ready();
+}
+
 // KAMO_LOCAL_PEER=1 (developer switch, below): guests on this PC dial 127.0.0.1, so the host's
 // public port is never proven; the start does not wait for it.
 bool local_peer_test() {
@@ -1707,6 +1723,37 @@ std::string connection_status(Front& f, bool& problem) {
     RNetHostRelayStatus st{};
     char buf[320];
     problem = false;
+    // Host relay over ICE: direct links, no port to open.
+    RNetHostIceStatus ice{};
+    if (rnet_lobby_host_ice_status(&ice) && ice.role == 1) {
+        if (ice.peer_count == 0) return {};
+        int failed = 0;
+        for (int i = 0; i < ice.peer_count && i < RNET_HOST_ICE_MAX_PEERS; ++i)
+            if (ice.peer[i].state == RNET_ICE_STATE_FAILED) ++failed;
+        problem = failed > 0;
+        if (ice.completed == ice.peer_count)
+            std::snprintf(buf, sizeof(buf), T("llevas la partida: conectado con los %d jugadores.",
+                                              "you carry the match: connected to all %d players."), ice.peer_count);
+        else
+            std::snprintf(buf, sizeof(buf),
+                          failed ? T("conectado con %d de %d jugadores; reintentando con los demás...",
+                                     "connected to %d of %d players; retrying the others...")
+                                 : T("conectando con los jugadores (%d de %d)...",
+                                     "connecting to the players (%d of %d)..."),
+                          ice.completed, ice.peer_count);
+        return buf;
+    }
+    if (rnet_lobby_host_ice_status(&ice) && ice.role == 2) {
+        if (ice.peer_count > 0 && ice.peer[0].state == RNET_ICE_STATE_COMPLETED)
+            return T("conectado con el anfitrión.", "connected to the host.");
+        if (!std::strcmp(ice.last_report, "fail")) {
+            problem = true;
+            return T("no se pudo conectar con el anfitrión; reintentando... (algunas redes móviles o de "
+                     "empresa no lo permiten)",
+                     "could not connect to the host; retrying... (some mobile or office networks block it)");
+        }
+        return T("conectando con el anfitrión...", "connecting to the host...");
+    }
     if (rnet_lobby_host_relay_status(&st) && st.role == 1) {
         int guests = 0, proven = 0;
         for (int i = 0, n = rnet_lobby_member_count(); i < n; ++i) {
@@ -1790,8 +1837,13 @@ void screen_room(Front& f) {
     if (np->launch_pending(np->ctx)) {
         RecompLauncherCNetplayLaunch launch{};
         if (np->fill_launch(np->ctx, &launch) && launch.enabled) {
-            np->clear_launch_pending(np->ctx);
             try {
+                // Over ICE this takes the waiting room's connected links, which must happen
+                // before the launch is cleared.
+                struct ClearLaunch {
+                    const RecompLauncherCNetplayCallbacks* np;
+                    ~ClearLaunch() { np->clear_launch_pending(np->ctx); }
+                } clear_launch{np};
                 gbarecomp_seam::accept_netplay(launch, *f.options);
                 // Developer switch: KAMO_LOCAL_PEER=1 runs several windows of one PC as separate
                 // players. Guests dial the host on 127.0.0.1 (the lobby hands out the public
@@ -2009,7 +2061,7 @@ void screen_room(Front& f) {
     }
     ImGui::SameLine();
     if (host) {
-        const bool relay_ok = count < 3 || lan_room || local_peer_test() || host_relay_ready();
+        const bool relay_ok = lan_room || local_peer_test() || links_ready(count);
         const bool can_start = count >= 2 && np->all_ready(np->ctx) && relay_ok;
         if (button(T("Empezar partida", "Start match"), 260, can_start)) {
             const bool fixed = f.settings.input_delay > 0;
@@ -2045,13 +2097,11 @@ void screen_room(Front& f) {
     if (host && !(count >= 2 && np->all_ready(np->ctx)))
         centered_text(T("La partida empieza cuando todos (2 o más) estén listos.",
                         "The match can start once everyone (2 or more) is ready."), kSoftInk);
-    else if (host && count >= 3 && !lan_room && !local_peer_test() && !host_relay_ready())
-        centered_text(T("Con 3 o más jugadores, tu PC lleva la partida: espera a que todos te alcancen "
-                        "(línea Conexión). Si no llegan, activa UPnP en tu router, abre el puerto UDP o "
-                        "deja que otro jugador sea el anfitrión.",
-                        "With 3 or more players your PC carries the match: wait until everyone reaches you "
-                        "(Connection line). If they cannot, turn on UPnP on your router, forward the UDP port "
-                        "or let another player host."), kBad);
+    else if (host && count >= 2 && !lan_room && !local_peer_test() && !links_ready(count))
+        centered_text(T("Tu PC lleva la partida: espera a que todos estén conectados (línea Conexión). "
+                        "No hace falta abrir puertos. Si alguien no conecta, deja que otro jugador sea el anfitrión.",
+                        "Your PC carries the match: wait until everyone is connected (Connection line). "
+                        "No port needs opening. If someone cannot connect, let another player host."), kBad);
     draw_message(f);
     ImGui::SetCursorPos(ImVec2(28, ImGui::GetWindowHeight() - 62));
     if (back_button(T("Salir de la sala", "Leave room"), 200)) {

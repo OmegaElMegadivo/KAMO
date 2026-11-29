@@ -6,7 +6,7 @@ cmake_minimum_required(VERSION 3.20)
 # KAMO needs no BIOS: the runtime boots the cartridge directly and services BIOS calls
 # natively. KAMO_WITH_BIOS=ON links a recompiled retail BIOS instead (development only):
 #   KAMO_BIOS_DIR        output of `gba_recompile --bios <bios> --config bios/gba_bios.toml`
-project(KAMORecomp VERSION 0.5.2 LANGUAGES C CXX)
+project(KAMORecomp VERSION 0.6.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -71,6 +71,11 @@ else()
     set(GBARECOMP_GENERATED_BIOS_DIR "${CMAKE_BINARY_DIR}/no-bios" CACHE PATH "" FORCE)
 endif()
 set(GBARECOMP_NETPLAY ON CACHE BOOL "" FORCE)
+# Host relay over ICE: rooms connect every guest to the host through the router (STUN hole
+# punching) with no port to open or map. recomp-net builds libjuice (MPL-2.0, unmodified) into
+# itself; the lobby then runs every online room that way (gbarecomp-0012-ice-host-relay).
+set(RNET_ENABLE_ICE ON CACHE BOOL "" FORCE)
+set(RNET_ICE_BUNDLE_STATIC ON CACHE BOOL "" FORCE)
 # The HQ2x/HQ3x/HQ4x image filters: GBARecomp's optional hqx library (LGPL-2.1-or-later), built
 # as the separate, replaceable gbarecomp-hqx.dll.
 set(GBARECOMP_ENABLE_HQ2X ON CACHE BOOL "" FORCE)

@@ -40,6 +40,10 @@ $licenses = @{
     "recomp-ui-fonts-NOTICE.md"   = "external/recomp-ui/assets/common/fonts/NOTICE.md"
 }
 foreach ($name in $licenses.Keys) { Copy-Item $licenses[$name] "$pkg\licenses\$name" }
+# libjuice (MPL-2.0) is built into recomp-net for the ICE links; the build fetched its source.
+$juice = Join-Path $build "_deps\libjuice-src\LICENSE"
+if (-not (Test-Path $juice)) { throw "libjuice's license is missing: build KAMO with RNET_ENABLE_ICE=ON first" }
+Copy-Item $juice "$pkg\licenses\libjuice-LICENSE.txt"
 
 # Never ship game content.
 $bad = Get-ChildItem $pkg -Recurse -File | Where-Object { $_.Extension -in ".gba", ".bin", ".sav", ".state", ".paired", ".cfg" }
