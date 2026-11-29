@@ -121,7 +121,7 @@ The lobby server picks the route when the host starts:
   three or four players (`recomp/patches/recomp-net-0003-delay-cap.patch`).
 - **A player who stops answering**: the others see "Waiting for player N" over the game, and
   the match ends after 20 seconds instead of 60 (`recomp/patches/gbarecomp-0010-netplay-waits.patch`).
-- **The online menu** (F1, Esc, Start + Select) is the same menu as alone, with only what changes
+- **The online menu** (F1, Esc, a stick click) is the same menu as alone, with only what changes
   that PC (display, sound), the shortcuts and **Save and leave**. It does not pause the match;
   while it is open the game gets none of that player's buttons
   (`recomp/patches/gbarecomp-0011-online-menu.patch`).

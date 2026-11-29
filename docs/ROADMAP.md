@@ -17,7 +17,7 @@ runtime used up to 0.1.x was retired in 0.2.x.
   GBARecomp's wider view)
 - [ ] Image filters in Options: sharp pixels, smooth, HQ2x/HQ3x/HQ4x (built; not yet checked in
   the game)
-- [x] Game menu (F1, Esc, Start + Select) in KAMO's look and language, with the Display and sound
+- [x] Game menu (F1, Esc, a stick click) in KAMO's look and language, with the Display and sound
   options (kept for the next game) and the list of shortcuts (0.5.0)
 - [x] Every menu works with a gamepad or the keyboard (B / Esc goes back), and stays centred on a
   big or full-screen window (0.5.0)
@@ -41,13 +41,15 @@ runtime used up to 0.1.x was retired in 0.2.x.
 - [x] Each player's Kirby colour, seen by everyone
 - [ ] Names above the Kirbys (beta: off by default, Options > Your Kirby)
 - [ ] The same colour for your Kirby when playing alone
+- [x] Gamepad menu on a stick click (L3 / R3) or Guide, not Start + Select, which Kirby uses
+  (Select drops the copy ability, Start pauses every player) (0.6.1)
 - [x] Host relay over ICE: no port to open or UPnP on any PC (0.6.0; not yet tested between
   real PCs)
 - [ ] TURN or the server relay for networks that block direct ICE links
 - [x] Fixes from a real three-PC match: a silent player ends the match after 20 s with a banner,
   rooms of 3+ start only once everyone reaches the host, delay capped (start 7, 10 for 3+),
   online.log and crash.log say what failed (0.5.1)
-- [x] Online menu (F1, Esc, Start + Select) like the one alone, with Save and leave; Esc never
+- [x] Online menu (F1, Esc, a stick click) like the one alone, with Save and leave; Esc never
   leaves a match (0.5.1)
 - [x] No console window next to the game on Windows (0.5.2)
 - [ ] Write online progress back to each player's single-player save (on by default, Options >

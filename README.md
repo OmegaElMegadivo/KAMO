@@ -57,7 +57,7 @@ See the [roadmap](docs/ROADMAP.md) for details.
    the first time it starts.) There are no macOS or Linux downloads yet: build KAMO from source
    ([Building](#building)) and start `./KAMO`.
 2. KAMO opens on its menu: **Play alone**, **Play online** or **Options**.
-3. In the game, **F1** or **Esc** (or Start + Select on a gamepad) opens the game menu: display
+3. In the game, **F1** or **Esc** (or a stick click, L3 / R3, on a gamepad) opens the game menu: display
    and sound options, save states and the shortcuts, alone and online. **Back to main menu**
    there, or closing the window, returns to KAMO's menu. Every menu works with a gamepad too
    (B goes back).
@@ -87,7 +87,7 @@ Linux KAMO does not check for updates: download new versions from the
    two to four players, or join one from the list.
 2. Everyone presses **I'm ready**; the host presses **Start match**. In the game choose
    **Start Game > Multi Player**; player 1 confirms.
-3. To stop, open the menu (**F1**, **Esc** or Start + Select) and choose **Save and leave**, or
+3. To stop, open the menu (**F1**, **Esc** or a stick click) and choose **Save and leave**, or
    close the game window: the match is saved for everyone and the next one goes on from there
    (see **Your progress** below). The menu does not pause the match, and Esc never leaves it.
 

@@ -2209,7 +2209,7 @@ void screen_options(Front& f) {
             struct Shortcut { const char* keys; const char* es; const char* en; };
             static const Shortcut shortcuts[] = {
                 {"F1 / Esc", "Menú del juego (solo y online)", "Game menu (alone and online)"},
-                {"Start + Select", "Menú del juego con mando (o pulsa un stick)", "Game menu on a gamepad (or click a stick)"},
+                {"L3 / R3 / Guide", "Menú del juego con mando (pulsa un stick)", "Game menu on a gamepad (click a stick)"},
                 {"Alt + Enter", "Pantalla completa", "Full screen"},
                 {"Shift + F1..F9", "Guardado rápido en la ranura 1-9 (solo)", "Quick save to slot 1-9 (alone)"},
                 {"F2..F9", "Cargar la ranura 2-9 (solo)", "Load slot 2-9 (alone)"},

@@ -98,7 +98,7 @@ const std::unordered_map<std::string, const char*>& spanish_texts() {
          "Púlsalo dos veces en 3 segundos para salir del juego."},
         // Shortcuts (KAMO's own rows below)
         {"Game menu (alone and online)", "Menú del juego (solo y online)"},
-        {"Game menu on a gamepad (or click a stick)", "Menú del juego con mando (o pulsa un stick)"},
+        {"Game menu on a gamepad (click a stick)", "Menú del juego con mando (pulsa un stick)"},
         {"Full screen", "Pantalla completa"},
         {"Quick save to slot 1-9", "Guardado rápido en la ranura 1-9"},
         {"Load slot 2-9", "Cargar la ranura 2-9"},
@@ -125,7 +125,7 @@ const char* translate(const char* text) {
 struct Shortcut { const char* key; const char* keys; const char* what; };
 const Shortcut kShortcuts[] = {
     {"kamo.shortcut.menu", "F1 / Esc", "Game menu (alone and online)"},
-    {"kamo.shortcut.pad", "Start + Select", "Game menu on a gamepad (or click a stick)"},
+    {"kamo.shortcut.pad", "L3 / R3 / Guide", "Game menu on a gamepad (click a stick)"},
     {"kamo.shortcut.full", "Alt + Enter", "Full screen"},
     {"kamo.shortcut.save", "Shift + F1..F9", "Quick save to slot 1-9"},
     {"kamo.shortcut.load", "F2..F9", "Load slot 2-9"},

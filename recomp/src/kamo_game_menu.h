@@ -1,5 +1,5 @@
 #pragma once
-// The in-game menu (F1, Esc, Start + Select): GBARecomp's menu with KAMO's colours, font and
+// The in-game menu (F1, Esc, a stick click): GBARecomp's menu with KAMO's colours, font and
 // language, the rows of Options > Display and sound, and a Shortcuts page. Changes made there
 // are kept in kamo.ini, so the next game starts with them.
 
