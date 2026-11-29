@@ -55,6 +55,7 @@ es.RomMissing=Elige el archivo .gba de tu ROM para continuar.
 es.RomWrong=Ese archivo no es Kirby & The Amazing Mirror (USA). KAMO solo funciona con esa versión.
 es.PlayNow=Jugar ahora
 es.DesktopIcon=Crear un acceso directo en el escritorio
+es.DeleteSaves=¿Borrar también tus partidas guardadas?%n%nSi eliges No, se quedan en:%n%1%nAl volver a instalar KAMO en la misma carpeta, sigues desde ahí.
 en.RomTitle=Your copy of the game
 en.RomSubtitle=KAMO does not include the game. Choose your Kirby & The Amazing Mirror (USA) ROM.
 en.RomText=Choose the .gba file of your own copy of Kirby & The Amazing Mirror (USA). You only do this once: KAMO will remember it.
@@ -63,6 +64,7 @@ en.RomMissing=Choose your ROM's .gba file to continue.
 en.RomWrong=That file is not Kirby & The Amazing Mirror (USA). KAMO only works with that version.
 en.PlayNow=Play now
 en.DesktopIcon=Create a desktop shortcut
+en.DeleteSaves=Delete your saved games too?%n%nIf you choose No, they stay in:%n%1%nInstalling KAMO again in the same folder carries on from them.
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:DesktopIcon}"
@@ -127,6 +129,19 @@ begin
       MsgBox(CustomMessage('RomWrong'), mbError, MB_OK);
       Result := False;
     end;
+  end;
+end;
+
+// Uninstalling asks whether to delete the saved games (saves\); No, the default, keeps them.
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  Saves: String;
+begin
+  Saves := ExpandConstant('{app}\saves');
+  if (CurUninstallStep = usUninstall) and DirExists(Saves) and not UninstallSilent() then begin
+    if MsgBox(FmtMessage(CustomMessage('DeleteSaves'), [Saves]), mbConfirmation,
+              MB_YESNO or MB_DEFBUTTON2) = IDYES then
+      DelTree(Saves, True, True, True);
   end;
 end;
 

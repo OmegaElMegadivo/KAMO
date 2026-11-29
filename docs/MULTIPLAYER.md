@@ -61,20 +61,21 @@ same way on every PC.
 
 Closing the game window asks every player to save together. The PCs agree on one frame and each
 writes the same **paired archive** (`netplay/session-<ID>.paired`) holding every console. A new
-match is resumed from that archive when every player ticks **Continue the last saved match** in
-the room (or with `--continue-online` / `--netplay-resume <file>`); every player must resume the
-same match with the same KAMO version.
+match can be resumed from that archive with `--continue-online` / `--netplay-resume <file>`
+(every player must resume the same match with the same KAMO version); the menu instead continues
+through each player's single-player save, below.
 
 **Your single-player save.** A new match starts each console from its player's own save
-(`<rom name>.sav` next to the ROM). The match is written back to it only when **Options > Online >
-Copy my online progress to my single-player save** is on (off by default):
+(`saves/kirby-amazing-mirror.sav` in KAMO's folder). The match is written back to it only when **Options > Online >
+Copy my online progress to my single-player save** is on (the default; ini key
+`online_to_single_save`):
 
 - Once everyone has agreed the save, each PC writes only its own player's console save to that
   file. The bytes are decoded from the agreed state that the archive stores, never from frames
   the PCs have not all confirmed (`recomp/patches/gbarecomp-0007-agreed-owner-save.patch`).
 - Only if the file still holds the save that console started the match with, or if there is no
   file and the match was a new one. The write is atomic; the old file is kept as
-  `<rom name>.sav.before-online.bak`, one backup that each copy replaces.
+  `kirby-amazing-mirror.sav.before-online.bak`, one backup that each copy replaces.
 - Otherwise the progress stays in the archive: the player played alone since, the match was saved
   before the option was on, or a resumed match seated the player at another player's console.
 - Only matches started from the menu copy; command-line netplay never writes the `.sav`. Nothing

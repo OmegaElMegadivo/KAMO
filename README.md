@@ -86,8 +86,8 @@ Linux KAMO does not check for updates: download new versions from the
    two to four players, or join one from the list.
 2. Everyone presses **I'm ready**; the host presses **Start match**. In the game choose
    **Start Game > Multi Player**; player 1 confirms.
-3. Close the game window to save. To go on later, everyone ticks **Continue the last saved match**
-   in the room before the host starts.
+3. Press **F1** or **Esc**, or close the game window, to save and leave. The next match goes on
+   from there (see **Your progress** below).
 
 In the room, players can **chat**, the host wears a **crown**, and a **Connection** line says
 whether the host's port is open and which players reach it.
@@ -99,17 +99,21 @@ on the router. Windows Firewall on the host must let KAMO in, and on each PC tha
 LAN rooms; otherwise type the host's address.
 
 **Your Kirby.** Pick your Kirby's colour in **Options > Your Kirby**: every player in the match sees
-your Kirby in it, with your name above it (names can be turned off there).
+your Kirby in it. Names above the Kirbys are there too, as a beta (off by default).
 
 **Input lag.** With **Automatic** (the default) the match starts from the room's pings and then
 adjusts the delay by itself while you play. A number in **Options > Online** fixes it instead:
 lower responds sooner, higher stutters less. Press **F** while playing online to see the
 connection (lag, delay, margin, rollback).
 
-**Your progress.** Online progress is kept in the shared match. With **Options > Online > Copy my
-online progress to my single-player save** (off by default), each saved match also writes your own
-console's save to your single-player save, if that save is still the one the match started from;
-the previous file is kept as `.before-online.bak`.
+**Your progress.** Alone and online share one save: every match starts from each player's
+single-player save, and each saved match writes your console's save back to it (**Options > Online >
+Copy my online progress to my single-player save**, on by default), if that save is still the one
+the match started from. The previous file is kept as `.before-online.bak`.
+
+**Where saves go.** Your game and save-state slots are in the `saves` folder inside KAMO's folder
+(`saves\kirby-amazing-mirror.sav`, `saves\states\`). A save that sat next to the ROM from an older
+version is copied there the first time. Uninstalling asks whether to delete them; by default they stay.
 
 **When something fails**, KAMO says what happened and what to do, with an error code, and keeps a
 log of the room and the match in `netplay\online.log` next to `KAMO.exe` (`netplay/online.log`

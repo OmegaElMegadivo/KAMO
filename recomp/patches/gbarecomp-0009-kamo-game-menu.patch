@@ -40,6 +40,16 @@
      // A focused text field owns the keyboard. ImGui already saw this event
      // (ImGui_ImplSDL2_ProcessEvent runs first in pump()), so the field is
      // receiving the keystrokes; mapping them to navigation as well would move
+@@ -3583,6 +3602,9 @@
+             Uint16 mods = e.key.keysym.mod;
+             if (sym == SDLK_ESCAPE) {
+                 ev.quit = true;
++            } else if (sym == SDLK_F1 && !(mods & KMOD_SHIFT) && !b->runtime_ui) {
++                // No game menu (an online match): F1 does what Esc does there.
++                ev.quit = true;
+             } else if (sym >= SDLK_F1 && sym <= SDLK_F9) {
+                 int slot = static_cast<int>(sym - SDLK_F1) + 1;
+                 if (mods & KMOD_SHIFT) ev.save_slot = slot;
 --- a/src/runtime/runtime.cpp
 +++ b/src/runtime/runtime.cpp
 @@ -67,6 +67,12 @@

@@ -6,6 +6,7 @@
 // Online play uses GBARecomp's whole-session netplay: every peer runs all linked consoles
 // and only input crosses the network (delay-sync or rollback). Up to four players.
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <exception>
@@ -37,6 +38,53 @@ std::string take_value(std::vector<std::string>& args, const char* flag) {
         return value;
     }
     return {};
+}
+
+std::string utf8_path(const std::filesystem::path& p) {
+    const auto u8 = p.u8string();
+    return std::string(u8.begin(), u8.end());
+}
+
+// The game's save and save-state slots live in KAMO's own saves/ folder, not next to the ROM, so
+// they stay put when the ROM moves and the uninstaller can ask about them. The first time, the
+// save and slots that sat next to the ROM are copied in (the originals are left where they were).
+// An explicit --save / --state-dir still wins.
+void use_saves_folder(std::vector<std::string>& args, const std::filesystem::path& dir) {
+    const auto has = [&](const char* flag) { return std::find(args.begin(), args.end(), flag) != args.end(); };
+    const auto saves = dir / "saves";
+    const auto save = saves / "kirby-amazing-mirror.sav";
+    const auto states = saves / "states";
+    std::error_code ec;
+    std::filesystem::create_directories(states, ec);
+    if (ec) {
+        std::fprintf(stderr, "KAMO: cannot create %s (%s); saving next to the ROM\n",
+                     utf8_path(saves).c_str(), ec.message().c_str());
+        return;
+    }
+    std::filesystem::path rom;
+    if (const auto it = std::find(args.begin(), args.end(), "--rom"); it != args.end() && it + 1 != args.end())
+        rom = std::filesystem::u8path(*(it + 1));
+    if (!rom.empty() && !std::filesystem::exists(save, ec)) {
+        auto old = rom;
+        if (std::filesystem::exists(old.replace_extension(".sav"), ec) &&
+            std::filesystem::copy_file(old, save, ec))
+            std::fprintf(stderr, "KAMO: copied the save next to the ROM into %s\n", utf8_path(save).c_str());
+        for (int slot = 1; slot <= 9; ++slot) {
+            auto from = rom;
+            from.replace_extension(".state" + std::to_string(slot));
+            const auto to = states / ("state" + std::to_string(slot));
+            if (std::filesystem::exists(from, ec) && !std::filesystem::exists(to, ec))
+                std::filesystem::copy_file(from, to, ec);
+        }
+    }
+    if (!has("--save") && !has("--save-path")) {
+        args.push_back("--save");
+        args.push_back(utf8_path(save));
+    }
+    if (!has("--state-dir")) {
+        args.push_back("--state-dir");
+        args.push_back(utf8_path(states));
+    }
 }
 
 bool take_flag(std::vector<std::string>& args, const char* flag) {
@@ -134,6 +182,7 @@ int main(int argc, char** argv) {
     args.emplace_back();
 #endif
 
+    use_saves_folder(args, dir);
     kamo::setup_game_menu(options, dir);
     std::vector<char*> kept;
     kept.reserve(args.size() + 1);

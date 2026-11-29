@@ -42,8 +42,8 @@ runtime used up to 0.1.x was retired in 0.2.x.
 - [ ] Names above the Kirbys (beta: off by default, Options > Your Kirby)
 - [ ] The same colour for your Kirby when playing alone
 - [ ] Host relay over ICE (no port to open on the host), or the server relay, for 3-4 players
-- [ ] Write online progress back to each player's single-player save (opt-in in Options > Online;
-  not yet tested with the game)
+- [ ] Write online progress back to each player's single-player save (on by default, Options >
+  Online; the host's save checked in a 2-window match, a guest's progress not yet)
 - [ ] LAN / Direct IP rooms of 2-4 players from the menu, no sign-in (built; a real match, on one
   PC and between PCs, is still to be tested)
 

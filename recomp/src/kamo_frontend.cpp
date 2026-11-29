@@ -410,7 +410,6 @@ struct Front {
     bool install_failed = false;
     Uint32 waiting_since = 0;   // when the Room screen began waiting for the server
     bool create_sent = false;   // a create is on its way: the room exists before in_lobby says so
-    bool continue_saved = false;
     std::string room_title;
     std::string relay_seen;     // last connection status written to the online log
     int logged_count = -1;      // last player count written to the online log
@@ -1755,10 +1754,6 @@ void screen_room(Front& f) {
             np->clear_launch_pending(np->ctx);
             try {
                 gbarecomp_seam::accept_netplay(launch, *f.options);
-                if (f.continue_saved) {
-                    const auto saved = newest_online_save(f.dir);
-                    if (!saved.empty()) f.options->netplay->resume_path = saved;
-                }
                 // Developer switch: KAMO_LOCAL_PEER=1 runs several windows of one PC as separate
                 // players. Guests dial the host on 127.0.0.1 (the lobby hands out the public
                 // address, which needs NAT hairpinning) from a port of their own (guests on one
@@ -1944,11 +1939,13 @@ void screen_room(Front& f) {
             ImGui::PopTextWrapPos();
         }
     }
-    if (!newest_online_save(f.dir).empty()) {
-        ImGui::Checkbox(T("Continuar la última partida guardada", "Continue the last saved match"), &f.continue_saved);
-        if (f.continue_saved)
-            ImGui::TextDisabled("%s", T("Todos los jugadores deben marcar esta opción.", "Every player must tick this."));
-    }
+    // Where this match's progress goes (Options > Online). Each match starts from every player's
+    // single-player save, so with the copy on the next match goes on from this one.
+    ImGui::TextDisabled("%s", f.settings.copy_online_progress
+        ? T("Lo que avances se guarda también en tu partida de un jugador (Opciones > Online).",
+            "Your progress is also saved to your single-player game (Options > Online).")
+        : T("Lo que avances aquí no pasa a tu partida de un jugador (Opciones > Online).",
+            "Your progress here does not go to your single-player game (Options > Online)."));
     ImGui::Spacing();
 
     // In a LAN room the launch gate above carries "I'm ready" (and keeps it across changes).
@@ -2102,7 +2099,7 @@ void screen_options(Front& f) {
             ImGui::TextDisabled("%s", T("Teclas mientras juegas.", "Keys while you play."));
             struct Shortcut { const char* keys; const char* es; const char* en; };
             static const Shortcut shortcuts[] = {
-                {"F1 / Esc", "Menú del juego (y volver al menú principal)", "Game menu (and back to the main menu)"},
+                {"F1 / Esc", "Menú del juego; online: guardar la partida y salir", "Game menu; online: save the match and leave"},
                 {"Start + Select", "Menú del juego con mando (o pulsa un stick)", "Game menu on a gamepad (or click a stick)"},
                 {"Alt + Enter", "Pantalla completa", "Full screen"},
                 {"Shift + F1..F9", "Guardado rápido en la ranura 1-9 (solo)", "Quick save to slot 1-9 (alone)"},
@@ -2154,13 +2151,13 @@ void screen_options(Front& f) {
                                        &f.settings.copy_online_progress);
             ImGui::TextWrapped("%s", T("Al guardar una partida online, lo guardado en tu consola reemplaza a tu partida "
                                        "de un jugador, así al jugar solo sigues desde lo que avanzaste online. Solo pasa "
-                                       "si tu partida de un jugador sigue siendo con la que empezó esa partida; si no, el "
-                                       "progreso queda en la partida online guardada. El archivo anterior queda como "
+                                       "si tu partida de un jugador sigue siendo con la que empezó esa partida; si no, no "
+                                       "se copia. El archivo anterior queda como "
                                        ".before-online.bak (solo el último).",
                                        "When an online match is saved, your console's save replaces your single-player "
                                        "save, so playing alone continues from what you did online. This happens only if "
-                                       "your single-player save is still the one that match started from; otherwise the "
-                                       "progress stays in the saved online match. The previous file is kept as "
+                                       "your single-player save is still the one that match started from; otherwise it is "
+                                       "not copied. The previous file is kept as "
                                        ".before-online.bak (only the latest one)."));
             ImGui::EndTabItem();
         }

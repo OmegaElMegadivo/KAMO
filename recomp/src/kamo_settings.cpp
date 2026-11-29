@@ -57,7 +57,7 @@ Settings load_settings(const std::filesystem::path& dir) {
         else if (key == "input_delay") s.input_delay = std::clamp(to_int(value, 0), 0, 10);
         else if (key == "kirby_color") s.kirby_color = value.size() == 6 ? value : "";
         else if (key == "show_names_beta") s.show_names = value == "1";
-        else if (key == "copy_online_progress") s.copy_online_progress = value == "1";
+        else if (key == "online_to_single_save") s.copy_online_progress = value == "1";
         else if (key == "lan") s.lan = value == "1";
         else if (key == "lan_host") s.lan_host = value.substr(0, 63);
     }
@@ -76,7 +76,7 @@ void save_settings(const std::filesystem::path& dir, const Settings& s) {
         << "input_delay = " << s.input_delay << "\n"
         << "kirby_color = " << s.kirby_color << "\n"
         << "show_names_beta = " << (s.show_names ? 1 : 0) << "\n"
-        << "copy_online_progress = " << (s.copy_online_progress ? 1 : 0) << "\n"
+        << "online_to_single_save = " << (s.copy_online_progress ? 1 : 0) << "\n"
         << "lan = " << (s.lan ? 1 : 0) << "\n"
         << "lan_host = " << s.lan_host << "\n";
 }
