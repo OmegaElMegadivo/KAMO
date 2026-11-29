@@ -18,9 +18,9 @@ runtime used up to 0.1.x was retired in 0.2.x.
 - [ ] Image filters in Options: sharp pixels, smooth, HQ2x/HQ3x/HQ4x (built; not yet checked in
   the game)
 - [x] Game menu (F1, Esc, Start + Select) in KAMO's look and language, with the Display and sound
-  options (kept for the next game) and the list of shortcuts
+  options (kept for the next game) and the list of shortcuts (0.5.0)
 - [x] Every menu works with a gamepad or the keyboard (B / Esc goes back), and stays centred on a
-  big or full-screen window
+  big or full-screen window (0.5.0)
 - [x] The three multiplayer sub-games with four consoles (test `subgames`)
 - [ ] Coverage of the whole game, including bosses
 - [ ] Full single-player playthrough without issues
