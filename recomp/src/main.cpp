@@ -183,9 +183,29 @@ bool wants_menu(const std::vector<std::string>& args) {
     return true;
 }
 
+#if defined(_WIN32)
+// KAMO.exe is a window application, so Windows opens no console for it. Started from a terminal
+// (development, tests) its messages still go there: unless they are already redirected to a file
+// or pipe, write them to the console of the process that started KAMO, if it has one.
+void attach_parent_console() {
+    const auto unset = [](DWORD which) {
+        const HANDLE h = GetStdHandle(which);
+        return h == nullptr || h == INVALID_HANDLE_VALUE;
+    };
+    const bool out = unset(STD_OUTPUT_HANDLE), err = unset(STD_ERROR_HANDLE);
+    if (!out && !err) return;
+    if (!AttachConsole(ATTACH_PARENT_PROCESS)) return;
+    if (out) std::freopen("CONOUT$", "w", stdout);
+    if (err) std::freopen("CONOUT$", "w", stderr);
+}
+#endif
+
 }  // namespace
 
 int main(int argc, char** argv) {
+#if defined(_WIN32)
+    attach_parent_console();
+#endif
     gbarecomp::RunOptions options;
     options.builtin_game_name = "KAMO";
     options.builtin_rom_sha1 = kamo::kRomSha1;

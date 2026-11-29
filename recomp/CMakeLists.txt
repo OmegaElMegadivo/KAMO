@@ -108,6 +108,9 @@ target_include_directories(KAMO PRIVATE
     "${KAMO_RECOMP_UI_DIR}/src/third_party/imgui/backends")
 if(WIN32)
     target_link_libraries(KAMO PRIVATE winhttp bcrypt ws2_32 opengl32)
+    # A window application: Windows opens no console window next to the game. main() still
+    # runs (MinGW's WinMain calls it); a terminal that starts KAMO still gets its messages.
+    set_target_properties(KAMO PROPERTIES WIN32_EXECUTABLE TRUE)
 endif()
 target_include_directories(KAMO PRIVATE ${KAMO_INCLUDES})
 target_link_gbarecomp_runtime_stack(KAMO kamo_generated gbarecomp_netplay)

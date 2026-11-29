@@ -53,9 +53,12 @@ function New-MenuScript($path, $players, $until, $frames, $offset = 0) {
 
 if (Want "boot") {
     $log = "$OutDir\boot.log"
-    & $exe --rom $rom --frames 900 --no-window *> $log
-    $ok = $LASTEXITCODE -eq 0 -and (Select-String $log -Pattern "cpu_backend=static-recompiled" -Quiet)
-    Report "boot" $ok "exit=$LASTEXITCODE $(First-Problem $log)"
+    # KAMO.exe is a window application: PowerShell does not wait for it on its own.
+    $p = Start-Process $exe -ArgumentList "--rom", "`"$rom`"", "--frames", "900", "--no-window" -Wait -PassThru `
+        -NoNewWindow -RedirectStandardOutput "$log.out" -RedirectStandardError "$log.err"
+    Get-Content "$log.out", "$log.err" | Set-Content $log
+    $ok = $p.ExitCode -eq 0 -and (Select-String $log -Pattern "cpu_backend=static-recompiled" -Quiet)
+    Report "boot" $ok "exit=$($p.ExitCode) $(First-Problem $log)"
 }
 
 foreach ($n in 2, 4) {
