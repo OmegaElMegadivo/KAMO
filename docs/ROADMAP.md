@@ -42,6 +42,11 @@ runtime used up to 0.1.x was retired in 0.2.x.
 - [ ] Names above the Kirbys (beta: off by default, Options > Your Kirby)
 - [ ] The same colour for your Kirby when playing alone
 - [ ] Host relay over ICE (no port to open on the host), or the server relay, for 3-4 players
+- [x] Fixes from a real three-PC match: a silent player ends the match after 20 s with a banner,
+  rooms of 3+ start only once everyone reaches the host, delay capped (start 7, 10 for 3+),
+  online.log and crash.log say what failed (0.5.1)
+- [x] Online menu (F1, Esc, Start + Select) like the one alone, with Save and leave; Esc never
+  leaves a match (0.5.1)
 - [ ] Write online progress back to each player's single-player save (on by default, Options >
   Online; the host's save checked in a 2-window match, a guest's progress not yet)
 - [ ] LAN / Direct IP rooms of 2-4 players from the menu, no sign-in (built; a real match, on one

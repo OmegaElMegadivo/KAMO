@@ -112,6 +112,20 @@ The lobby server picks the route when the host starts:
   The host's port must be reachable: KAMO opens it with UPnP or NAT-PMP when the router allows,
   otherwise the host forwards it by hand. The room's **Connection** line shows the port, how it
   was opened and how many guests reach it; a guest's line says whether it reaches the host.
+  **Start match** waits until every guest reaches the host's port (a match that cannot
+  connect would otherwise hang on "Connecting").
+- **Input delay**: the match starts at no more than 7 frames (the lobby's ping runs through its
+  server and overstates a direct link), and the delay controller may climb to 10 frames with
+  three or four players (`recomp/patches/recomp-net-0003-delay-cap.patch`).
+- **A player who stops answering**: the others see "Waiting for player N" over the game, and
+  the match ends after 20 seconds instead of 60 (`recomp/patches/gbarecomp-0010-netplay-waits.patch`).
+- **The online menu** (F1, Esc, Start + Select) is the same menu as alone, with only what changes
+  that PC (display, sound), the shortcuts and **Save and leave**. It does not pause the match;
+  while it is open the game gets none of that player's buttons
+  (`recomp/patches/gbarecomp-0011-online-menu.patch`).
+- **Logs**: `netplay/online.log` records why a match failed, when it waited on a player, and
+  every 30 s how many frames each seat's inputs trail the newest one (the PC that slows everyone
+  down). `netplay/crash.log` records a KAMO that closed on an error.
 
 The investigation behind this is in `.claude/issues/three-player-online/` (`ISSUE.md`,
 `ANALYSIS.md`), with the three-window test `test3p.ps1`.

@@ -75,6 +75,13 @@ void detect_language() {
         SDL_free(locales);
     }
 #endif
+    // The online match draws its banners ("Waiting for player 2") in the runtime: tell it. The
+    // C runtime's environment, which std::getenv reads (SDL_setenv does not reach it on Windows).
+#if defined(_WIN32)
+    _putenv_s("KAMO_LANG", g_spanish ? "es" : "en");
+#else
+    setenv("KAMO_LANG", g_spanish ? "es" : "en", 1);
+#endif
 }
 
 // ---- look -------------------------------------------------------------------------------
@@ -346,15 +353,23 @@ bool is_private_ipv4(const std::string& ip) {
 // side and the match's own controller then lowers it within seconds (it raises it as well
 // when inputs arrive late). The floor 3 is that controller's own floor.
 struct StartDelay { int frames; int path_ms; };
+constexpr int kPingUnmeasured = 5000;  // ms; at or above it the lobby has no measurement
+constexpr int kRelayDelayMax = 10;     // frames: the most the controller may use for 3-4 seats
 StartDelay start_delay(std::vector<int> rtts) {
     constexpr double kFrameMs = 1000.0 / 59.7275;
-    std::erase_if(rtts, [](int r) { return r < 0; });
+    // The lobby reports a ping it has not measured yet as a huge value (60000 ms was seen):
+    // only plausible round trips count.
+    std::erase_if(rtts, [](int r) { return r < 0 || r >= kPingUnmeasured; });
     if (rtts.empty()) return {5, -1};
     std::sort(rtts.rbegin(), rtts.rend());
     const bool hub = rtts.size() >= 2;
     const int path = hub ? (rtts[0] + rtts[1]) / 2 : rtts[0] / 2;
     const int frames = int(std::ceil(path / kFrameMs)) + (hub ? 1 : 0);
-    return {std::clamp(frames, 3, 10), path};
+    // The lobby's ping runs through its server and overstated a 40 ms link as 175 ms in a real
+    // match, which started it at the cap and kept it there: start no higher than 7 and let the
+    // controller raise it when inputs really arrive late.
+    constexpr int kStartDelayMax = 7;
+    return {std::clamp(frames, 3, kStartDelayMax), path};
 }
 
 // The match's own delay controller (recomp-net) keeps adjusting the delay while playing. A
@@ -1664,6 +1679,30 @@ void draw_chat(Front& f, const std::string& host_name, float height) {
 // One line on the room's connection, from recomp-net's host relay: in rooms of three or more
 // the host carries the match, so its UDP port must be reachable by every guest. recomp-ui's own
 // relay_status says nothing in rooms the server marks for ICE, which this build cannot run.
+// Rooms of three or more on the lobby: true once the host's port is open and every guest has
+// proven it reaches it. Without that the match cannot connect (the server starts it anyway and
+// every window hangs on "Connecting"), so the host's Start waits for it.
+bool host_relay_ready() {
+    RNetHostRelayStatus st{};
+    if (!rnet_lobby_host_relay_status(&st) || st.role != 1) return false;
+    if (!st.port.done || !st.port.endpoint[0]) return false;
+    int guests = 0, proven = 0;
+    for (int i = 0, n = rnet_lobby_member_count(); i < n; ++i) {
+        RNetLobbyMember m{};
+        if (!rnet_lobby_member_get(i, &m) || m.is_spectator || rnet_lobby_member_is_host(&m)) continue;
+        ++guests;
+        if (!std::strcmp(m.path, "direct") && m.path_fresh) ++proven;
+    }
+    return guests > 0 && proven == guests;
+}
+
+// KAMO_LOCAL_PEER=1 (developer switch, below): guests on this PC dial 127.0.0.1, so the host's
+// public port is never proven; the start does not wait for it.
+bool local_peer_test() {
+    const char* lp = SDL_getenv("KAMO_LOCAL_PEER");
+    return lp && lp[0] == '1';
+}
+
 std::string connection_status(Front& f, bool& problem) {
     RNetHostRelayStatus st{};
     char buf[320];
@@ -1807,6 +1846,17 @@ void screen_room(Front& f) {
                     online_log("kirby looks:%s (names %s)", summary.c_str(), looks.show_names ? "on" : "off");
                 }
                 const auto& l = *f.options->netplay;
+                // 3-4 seats ride the host relay: cap how far the delay controller may climb (it
+                // reached 16 frames on a 55 ms link). Read once by the engine of this match.
+                {
+                    const int cap = l.player_count >= 3 ? std::max(kRelayDelayMax, int(l.input_delay)) : 16;
+#if defined(_WIN32)
+                    _putenv_s("RBE_RB_DELAY_MAX", std::to_string(cap).c_str());
+#else
+                    setenv("RBE_RB_DELAY_MAX", std::to_string(cap).c_str(), 1);
+#endif
+                    online_log("delay may adjust up to %d frames", cap);
+                }
                 online_log("launch: %u players, seat %u, route %s, bind %s, peer %s, delay %u, %s, filter %s%s",
                            l.player_count, l.local_seat, transport_name(gbarecomp::gba_netplay_transport(l)),
                            short_endpoint(l.bind_endpoint).c_str(), short_endpoint(l.peer_endpoint).c_str(),
@@ -1888,7 +1938,7 @@ void screen_room(Front& f) {
         for (int i = 0; i < count; ++i) {
             RecompLauncherCNetplayMember m{};
             if (!np->member_get(np->ctx, i, &m)) continue;
-            if (!m.is_local && m.latency_ms > slowest) slowest = m.latency_ms;
+            if (!m.is_local && m.latency_ms < kPingUnmeasured && m.latency_ms > slowest) slowest = m.latency_ms;
             if (!m.is_local) rtts.push_back(m.latency_ms);
             ImGui::TableNextRow(0, 40);
             ImGui::TableNextColumn();
@@ -1914,7 +1964,8 @@ void screen_room(Front& f) {
             else ImGui::TextDisabled("%s", T("Esperando", "Waiting"));
             ImGui::TableNextColumn();
             ImGui::AlignTextToFramePadding();
-            if (!m.is_local && m.latency_ms >= 0) ImGui::Text("%d ms", m.latency_ms);
+            if (!m.is_local && m.latency_ms >= 0 && m.latency_ms < kPingUnmeasured) ImGui::Text("%d ms", m.latency_ms);
+            else if (!m.is_local) ImGui::TextDisabled("...");
         }
         ImGui::EndTable();
     }
@@ -1958,7 +2009,8 @@ void screen_room(Front& f) {
     }
     ImGui::SameLine();
     if (host) {
-        const bool can_start = count >= 2 && np->all_ready(np->ctx);
+        const bool relay_ok = count < 3 || lan_room || local_peer_test() || host_relay_ready();
+        const bool can_start = count >= 2 && np->all_ready(np->ctx) && relay_ok;
         if (button(T("Empezar partida", "Start match"), 260, can_start)) {
             const bool fixed = f.settings.input_delay > 0;
             const StartDelay sd = start_delay(rtts);
@@ -1993,6 +2045,13 @@ void screen_room(Front& f) {
     if (host && !(count >= 2 && np->all_ready(np->ctx)))
         centered_text(T("La partida empieza cuando todos (2 o más) estén listos.",
                         "The match can start once everyone (2 or more) is ready."), kSoftInk);
+    else if (host && count >= 3 && !lan_room && !local_peer_test() && !host_relay_ready())
+        centered_text(T("Con 3 o más jugadores, tu PC lleva la partida: espera a que todos te alcancen "
+                        "(línea Conexión). Si no llegan, activa UPnP en tu router, abre el puerto UDP o "
+                        "deja que otro jugador sea el anfitrión.",
+                        "With 3 or more players your PC carries the match: wait until everyone reaches you "
+                        "(Connection line). If they cannot, turn on UPnP on your router, forward the UDP port "
+                        "or let another player host."), kBad);
     draw_message(f);
     ImGui::SetCursorPos(ImVec2(28, ImGui::GetWindowHeight() - 62));
     if (back_button(T("Salir de la sala", "Leave room"), 200)) {
@@ -2099,7 +2158,7 @@ void screen_options(Front& f) {
             ImGui::TextDisabled("%s", T("Teclas mientras juegas.", "Keys while you play."));
             struct Shortcut { const char* keys; const char* es; const char* en; };
             static const Shortcut shortcuts[] = {
-                {"F1 / Esc", "Menú del juego; online: guardar la partida y salir", "Game menu; online: save the match and leave"},
+                {"F1 / Esc", "Menú del juego (solo y online)", "Game menu (alone and online)"},
                 {"Start + Select", "Menú del juego con mando (o pulsa un stick)", "Game menu on a gamepad (or click a stick)"},
                 {"Alt + Enter", "Pantalla completa", "Full screen"},
                 {"Shift + F1..F9", "Guardado rápido en la ranura 1-9 (solo)", "Quick save to slot 1-9 (alone)"},
@@ -2121,8 +2180,10 @@ void screen_options(Front& f) {
                 ImGui::EndTable();
             }
             ImGui::Spacing();
-            ImGui::TextWrapped("%s", T("Online: Esc o cerrar la ventana guarda la partida y vuelve al menú; se continúa desde la sala.",
-                                       "Online: Esc or closing the window saves the match and returns to the menu; continue it from the room."));
+            ImGui::TextWrapped("%s", T("Online: el menú no pausa, la partida sigue. \"Guardar y salir\" o cerrar la ventana guarda "
+                                       "la partida de todos y vuelve al menú; la próxima partida sigue desde ahí.",
+                                       "Online: the menu does not pause, the match keeps running. \"Save and leave\" or closing the "
+                                       "window saves the match for everyone and returns to the menu; the next match goes on from there."));
             ImGui::EndTabItem();
         }
         if (ImGui::BeginTabItem("Online")) {

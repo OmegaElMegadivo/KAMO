@@ -58,8 +58,9 @@ See the [roadmap](docs/ROADMAP.md) for details.
    ([Building](#building)) and start `./KAMO`.
 2. KAMO opens on its menu: **Play alone**, **Play online** or **Options**.
 3. In the game, **F1** or **Esc** (or Start + Select on a gamepad) opens the game menu: display
-   and sound options, save states and the shortcuts. **Back to main menu** there, or closing the
-   window, returns to KAMO's menu. Every menu works with a gamepad too (B goes back).
+   and sound options, save states and the shortcuts, alone and online. **Back to main menu**
+   there, or closing the window, returns to KAMO's menu. Every menu works with a gamepad too
+   (B goes back).
 
 **16:9 screens.** The game was made for the GBA's 3:2 screen, so full screen on a 16:9 monitor
 leaves bars at the sides. **Options > Display and sound > Stretch to fill the screen** removes
@@ -86,8 +87,14 @@ Linux KAMO does not check for updates: download new versions from the
    two to four players, or join one from the list.
 2. Everyone presses **I'm ready**; the host presses **Start match**. In the game choose
    **Start Game > Multi Player**; player 1 confirms.
-3. Press **F1** or **Esc**, or close the game window, to save and leave. The next match goes on
-   from there (see **Your progress** below).
+3. To stop, open the menu (**F1**, **Esc** or Start + Select) and choose **Save and leave**, or
+   close the game window: the match is saved for everyone and the next one goes on from there
+   (see **Your progress** below). The menu does not pause the match, and Esc never leaves it.
+
+If a player stops answering, the others see **Waiting for player N** over the game; after 20
+seconds the match ends. In rooms of three or more, the host's **Start match** waits until every
+player reaches the host's PC. `netplay\online.log` and `netplay\crash.log` in KAMO's folder say
+what went wrong.
 
 In the room, players can **chat**, the host wears a **crown**, and a **Connection** line says
 whether the host's port is open and which players reach it.
