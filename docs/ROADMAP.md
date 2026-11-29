@@ -47,6 +47,7 @@ runtime used up to 0.1.x was retired in 0.2.x.
   online.log and crash.log say what failed (0.5.1)
 - [x] Online menu (F1, Esc, Start + Select) like the one alone, with Save and leave; Esc never
   leaves a match (0.5.1)
+- [x] No console window next to the game on Windows (0.5.2)
 - [ ] Write online progress back to each player's single-player save (on by default, Options >
   Online; the host's save checked in a 2-window match, a guest's progress not yet)
 - [ ] LAN / Direct IP rooms of 2-4 players from the menu, no sign-in (built; a real match, on one
