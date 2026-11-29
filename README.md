@@ -88,7 +88,7 @@ Linux KAMO does not check for updates: download new versions from the
 2. Everyone presses **I'm ready**; the host presses **Start match**. In the game choose
    **Start Game > Multi Player**; player 1 confirms.
 3. To stop, open the menu (**F1**, **Esc** or a stick click) and choose **Save and leave**, or
-   close the game window: the match is saved for everyone and the next one goes on from there
+   close the game window: the online match is saved and the next one goes on from there
    (see **Your progress** below). The menu does not pause the match, and Esc never leaves it.
 
 If a player stops answering, the others see **Waiting for player N** over the game; after 20

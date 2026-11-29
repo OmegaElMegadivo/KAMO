@@ -87,8 +87,8 @@ const std::unordered_map<std::string, const char*>& spanish_texts() {
         // Online match menu
         {"Online match", "Partida online: el juego sigue en marcha"},
         {"Save and leave", "Guardar y salir"},
-        {"Saves the match for every player and returns to the menu. Press twice.",
-         "Guarda la partida de todos y vuelve al menú. Púlsalo dos veces."},
+        {"Saves the online match and returns to the menu. Press twice.",
+         "Guarda la partida online y vuelve al menú. Púlsalo dos veces."},
         {"Press again to save and leave", "Pulsa otra vez para guardar y salir"},
         {"Hold the game while a menu is open.", "El juego se detiene mientras el menú está abierto."},
         {"Reset game", "Reiniciar el juego"},

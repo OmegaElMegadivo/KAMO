@@ -2231,9 +2231,9 @@ void screen_options(Front& f) {
             }
             ImGui::Spacing();
             ImGui::TextWrapped("%s", T("Online: el menú no pausa, la partida sigue. \"Guardar y salir\" o cerrar la ventana guarda "
-                                       "la partida de todos y vuelve al menú; la próxima partida sigue desde ahí.",
+                                       "la partida online y vuelve al menú; la próxima partida sigue desde ahí.",
                                        "Online: the menu does not pause, the match keeps running. \"Save and leave\" or closing the "
-                                       "window saves the match for everyone and returns to the menu; the next match goes on from there."));
+                                       "window saves the online match and returns to the menu; the next match goes on from there."));
             ImGui::EndTabItem();
         }
         if (ImGui::BeginTabItem("Online")) {

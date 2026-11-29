@@ -72,3 +72,21 @@
  // only what changes this PC (display, sound), the shortcuts and "Save and leave". The match
  // cannot pause; it keeps running underneath while the menu holds this player's buttons.
  constexpr const char* kOnlineFpsKey="display.fps_readout";
+@@ -135,7 +135,7 @@
+         {kOnlineFilterKey,"Display","Image filter","HQ2x-HQ4x round off the edges of the pixel art and use more CPU.",
+          RECOMP_RUNTIME_UI_CHOICE,0,4,1,filters,5,nullptr},
+         {kOnlineLeaveKey,"System","Save and leave",
+-         "Saves the match for every player and returns to the menu. Press twice.",
++         "Saves the online match and returns to the menu. Press twice.",
+          RECOMP_RUNTIME_UI_ACTION,0,0,0,nullptr,0,nullptr},
+     };
+     if (boot.ui_extra_items && boot.ui_extra_item_count) {
+@@ -520,7 +520,7 @@
+                         who.replace(at,7,"jugador ");
+                 alert=L("Esperando al ","Waiting for ")+who+" - "+std::to_string((connection.grace_remaining_ms+999)/1000)+" s";
+             } else if (closing || (match.checkpoint_pending() && !boot.finish_tick)) {
+-                alert=L("Guardando la partida con todos...","Saving the match with everyone...");
++                alert=L("Guardando la partida...","Saving the match...");
+             }
+             if (alert!=previous_alert) { window.set_alert(alert.c_str()); previous_alert=alert; }
+         }

@@ -18,7 +18,7 @@ Play
   (public, or private with a password) or join one from the list. Everyone presses "I'm ready" and the host starts the match.
 - In the game, F1 or Esc (click a stick on a gamepad) opens the game menu: display, sound,
   save states and the shortcuts. Online the match keeps running while it is open; "Save and
-  leave" there, or closing the window, saves the match for everyone. The next match in a room
+  leave" there, or closing the window, saves the online match. The next match in a room
   goes on from the newest save.
 - Your progress is one save, alone and online: if you host, an online match goes on from your
   single-player game and writes its progress back (Options > Online turns that off). Saves are
