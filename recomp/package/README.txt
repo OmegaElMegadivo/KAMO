@@ -16,11 +16,16 @@ Play
   picker needs zenity or kdialog; without them, start once with ./KAMO --use-rom <your ROM>.
 - Play alone, or Play online: sign in with Discord the first time, then create a room
   (public, or private with a password) or join one from the list. Everyone presses "I'm ready" and the host starts the match.
-- Close the game window to save an online match. To go on later, everyone ticks
-  "Continue the last saved match" in the room before the host starts.
+- In the game, F1 or Esc (Start + Select on a gamepad) opens the game menu: display, sound,
+  save states and the shortcuts. Online the match keeps running while it is open; "Save and
+  leave" there, or closing the window, saves the match for everyone. The next match in a room
+  goes on from the newest save.
+- Your progress is one save, alone and online: if you host, an online match goes on from your
+  single-player game and writes its progress back (Options > Online turns that off). Saves are
+  in the "saves" folder next to KAMO.exe; uninstalling asks whether to delete them.
 - Options: window size, full screen, stretch to fill (16:9), image filter (sharp pixels, smooth,
-  HQ2x-HQ4x), volume, keyboard keys, online input delay, and copying your online progress to
-  your single-player save (off by default).
+  HQ2x-HQ4x), volume, keyboard keys and online input delay.
+- Online problems: netplay\online.log and netplay\crash.log say what went wrong.
 
 Updates
 - KAMO checks for a new version when it opens and offers to update itself (installed copies).
