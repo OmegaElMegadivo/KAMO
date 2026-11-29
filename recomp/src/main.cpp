@@ -16,6 +16,7 @@
 #include "hq2x_filter.h"
 #include "kamo_frontend.h"
 #include "kamo_game.h"
+#include "kamo_game_menu.h"
 #include "kamo_settings.h"
 #include "kamo_update.h"
 #include "player_config.h"
@@ -133,6 +134,7 @@ int main(int argc, char** argv) {
     args.emplace_back();
 #endif
 
+    kamo::setup_game_menu(options, dir);
     std::vector<char*> kept;
     kept.reserve(args.size() + 1);
     for (auto& a : args) kept.push_back(a.data());

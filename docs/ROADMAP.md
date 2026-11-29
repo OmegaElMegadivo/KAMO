@@ -17,7 +17,10 @@ runtime used up to 0.1.x was retired in 0.2.x.
   GBARecomp's wider view)
 - [ ] Image filters in Options: sharp pixels, smooth, HQ2x/HQ3x/HQ4x (built; not yet checked in
   the game)
-- [ ] Game menu (Esc) translated; today only KAMO's menu is in Spanish and English
+- [x] Game menu (F1, Esc, Start + Select) in KAMO's look and language, with the Display and sound
+  options (kept for the next game) and the list of shortcuts
+- [x] Every menu works with a gamepad or the keyboard (B / Esc goes back), and stays centred on a
+  big or full-screen window
 - [x] The three multiplayer sub-games with four consoles (test `subgames`)
 - [ ] Coverage of the whole game, including bosses
 - [ ] Full single-player playthrough without issues
@@ -35,7 +38,8 @@ runtime used up to 0.1.x was retired in 0.2.x.
 - [x] Room chat, host crown, and a connection line in the room (0.4.0)
 - [x] Connection readout in the game (F) and an online log with 30 s summaries (0.4.0)
 - [x] Starting input delay sized for the host relay; a fixed delay is respected (0.4.0)
-- [x] Each player's Kirby colour, seen by everyone, and names above the Kirbys
+- [x] Each player's Kirby colour, seen by everyone
+- [ ] Names above the Kirbys (beta: off by default, Options > Your Kirby)
 - [ ] The same colour for your Kirby when playing alone
 - [ ] Host relay over ICE (no port to open on the host), or the server relay, for 3-4 players
 - [ ] Write online progress back to each player's single-player save (opt-in in Options > Online;

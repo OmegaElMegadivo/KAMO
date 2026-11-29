@@ -262,6 +262,21 @@ float back_plate_width(const char* label) {
     return std::floor(std::max(kBackH * 586 / 131, text_w + 70));
 }
 
+// The last input was a gamepad or the keyboard (not the mouse): a new screen then focuses an item.
+bool g_nav_input = false;
+
+// Set before each frame: a popup was open or a text field was being typed in on the last frame.
+// B / Esc then closed that popup or field, so they must not also leave the screen.
+bool g_nav_busy = false;
+
+// B on a gamepad or Esc on the keyboard: the same as pressing "Back".
+bool back_pressed() {
+    if (g_nav_busy || ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel) ||
+        ImGui::IsAnyItemActive())
+        return false;
+    return ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false) || ImGui::IsKeyPressed(ImGuiKey_Escape, false);
+}
+
 // "Back" and "Leave room" at the bottom left: a small plate with the menu art.
 bool back_button(const char* label, float width) {
     if (!g_plate) return soft_button(label, width);
@@ -363,6 +378,9 @@ struct Front {
     KeyBinding keys[kButtonCount];
     std::filesystem::path rom;
     Screen screen = Screen::Menu;
+    Screen shown = Screen::Setup;  // the screen drawn last frame
+    Screen came_from = Screen::Setup;  // the screen before this one
+    bool entered = false;  // this screen was just opened with a gamepad or the keyboard: focus an item
     std::string message;        // a short note under the current screen
     bool message_bad = false;
     Updater updater;
@@ -414,6 +432,13 @@ struct Front {
     std::string lan_endpoint;   // the room's address: where this PC hosts it, or the host's
     std::vector<std::string> lan_addresses;  // this PC's addresses when it created the room
 };
+
+// Just after an item: give it the gamepad/keyboard focus when `when` and the screen was just opened.
+void focus_on_enter(Front& f, bool when = true) {
+    if (!f.entered || !when) return;
+    ImGui::SetKeyboardFocusHere(-1);
+    f.entered = false;
+}
 
 void note(Front& f, std::string text, bool bad = false) { f.message = std::move(text); f.message_bad = bad; }
 
@@ -815,7 +840,8 @@ void sky_gradient(ImDrawList* dl, ImVec2 a, ImVec2 b) {
 // One menu button: the plate image with the label, hover glow, press and keyboard focus.
 bool plate_button(const char* id, const char* label, ImVec2 pos, ImVec2 size, float font_size, bool enabled) {
     ImGui::SetCursorScreenPos(pos);
-    const bool pressed = ImGui::InvisibleButton(id, size) && enabled;
+    // EnableNav: an InvisibleButton is skipped by gamepad and keyboard navigation otherwise.
+    const bool pressed = ImGui::InvisibleButton(id, size, ImGuiButtonFlags_EnableNav) && enabled;
     const bool hovered = enabled && ImGui::IsItemHovered();
     const bool held = enabled && ImGui::IsItemActive();
     const bool focused = enabled && ImGui::IsItemFocused() && ImGui::GetIO().NavVisible;
@@ -892,16 +918,25 @@ void screen_menu(Front& f) {
     const float bx = std::floor(sx + sw * 0.2538f);
     auto next = [&]() { const ImVec2 at(bx, by); by += bsize.y + gap; return at; };
 
-    if (plate_button("##solo", T("Jugar solo", "Play alone"), next(), bsize, font_size, !updating)) {
+    // Back from a screen, the focus returns to the button that opened it.
+    const bool from_online = f.came_from == Screen::Online || f.came_from == Screen::Create || f.came_from == Screen::Room;
+    const bool from_options = f.came_from == Screen::Options;
+    const bool solo = plate_button("##solo", T("Jugar solo", "Play alone"), next(), bsize, font_size, !updating);
+    focus_on_enter(f, !from_online && !from_options);
+    if (solo) {
         if (!check_rom(f.rom).empty()) { f.screen = Screen::Setup; return; }
         f.start_game = true;
     }
-    if (plate_button("##online", T("Jugar online", "Play online"), next(), bsize, font_size, !updating)) {
+    const bool online = plate_button("##online", T("Jugar online", "Play online"), next(), bsize, font_size, !updating);
+    focus_on_enter(f, from_online);
+    if (online) {
         if (!check_rom(f.rom).empty()) { f.screen = Screen::Setup; return; }
         f.message.clear();
         f.screen = Screen::Online;
     }
-    if (plate_button("##options", T("Opciones", "Options"), next(), bsize, font_size, true)) {
+    const bool options = plate_button("##options", T("Opciones", "Options"), next(), bsize, font_size, true);
+    focus_on_enter(f, from_options);
+    if (options) {
         f.message.clear();
         f.screen = Screen::Options;
     }
@@ -1089,7 +1124,7 @@ bool sign_in_card(Front& f) {
     }
     draw_message(f);
     ImGui::SetCursorPos(ImVec2(28, ImGui::GetWindowHeight() - 62));
-    if (back_button(T("Volver", "Back"), 140)) { f.message.clear(); f.screen = Screen::Menu; }
+    if (back_button(T("Volver", "Back"), 140) || back_pressed()) { f.message.clear(); f.screen = Screen::Menu; }
     return false;
 }
 
@@ -1392,7 +1427,7 @@ void screen_online(Front& f) {
     }
     draw_message(f);
     ImGui::SetCursorPos(ImVec2(28, ImGui::GetWindowHeight() - 62));
-    if (back_button(T("Volver", "Back"), 140)) { f.message.clear(); f.screen = Screen::Menu; }
+    if (back_button(T("Volver", "Back"), 140) || back_pressed()) { f.message.clear(); f.screen = Screen::Menu; }
     mode_switch(f);
 }
 
@@ -1454,7 +1489,7 @@ void screen_create(Front& f) {
     }
     draw_message(f);
     ImGui::SetCursorPos(ImVec2(28, ImGui::GetWindowHeight() - 62));
-    if (back_button(T("Volver", "Back"), 140)) { f.message.clear(); f.screen = Screen::Online; }
+    if (back_button(T("Volver", "Back"), 140) || back_pressed()) { f.message.clear(); f.screen = Screen::Online; }
 }
 
 // ---- room: host crown and chat ----------------------------------------------------------
@@ -1846,7 +1881,8 @@ void screen_room(Front& f) {
     std::vector<int> rtts;
     std::string host_name;
     const bool has_chat = np->chat_send && np->chat_count && np->chat_get;
-    const float panel_h = 250;
+    // Players and chat grow with the window, leaving room for the lines and buttons below.
+    const float panel_h = std::clamp(ImGui::GetContentRegionAvail().y - 260.0f, 250.0f, 520.0f);
     const float members_w = has_chat ? std::floor(ImGui::GetContentRegionAvail().x * 0.56f) : 0;
     ImGui::BeginChild("members", ImVec2(members_w, panel_h), ImGuiChildFlags_AlwaysUseWindowPadding);
     if (ImGui::BeginTable("m", 4, ImGuiTableFlags_RowBg)) {
@@ -1995,6 +2031,7 @@ void screen_options(Front& f) {
     ImGui::BeginChild("opts", ImVec2(0, ImGui::GetContentRegionAvail().y - 70), ImGuiChildFlags_AlwaysUseWindowPadding);
     if (ImGui::BeginTabBar("tabs")) {
         if (ImGui::BeginTabItem(T("Pantalla y sonido", "Display and sound"))) {
+            focus_on_enter(f);  // opened with a gamepad: the selected tab takes the focus
             ImGui::Spacing();
             ImGui::SetNextItemWidth(320);
             changed |= ImGui::SliderInt(T("Tamaño de la ventana", "Window size"), &f.settings.scale, 1, 6, "x%d");
@@ -2038,6 +2075,7 @@ void screen_options(Front& f) {
             ImGui::EndTabItem();
         }
         if (ImGui::BeginTabItem(T("Controles", "Controls"))) {
+            focus_on_enter(f);  // opened with a gamepad: the selected tab takes the focus
             ImGui::Spacing();
             ImGui::TextDisabled("%s", T("Teclado. Los mandos funcionan solos.", "Keyboard. Gamepads work on their own."));
             if (ImGui::BeginTable("keys", 2, ImGuiTableFlags_RowBg)) {
@@ -2059,15 +2097,16 @@ void screen_options(Front& f) {
             ImGui::EndTabItem();
         }
         if (ImGui::BeginTabItem(T("Atajos", "Shortcuts"))) {
+            focus_on_enter(f);  // opened with a gamepad: the selected tab takes the focus
             ImGui::Spacing();
             ImGui::TextDisabled("%s", T("Teclas mientras juegas.", "Keys while you play."));
             struct Shortcut { const char* keys; const char* es; const char* en; };
             static const Shortcut shortcuts[] = {
-                {"Esc", "Menú del juego (y volver al menú principal)", "Game menu (and back to the main menu)"},
-                {"Start + Select", "Menú del juego con mando", "Game menu on a gamepad"},
+                {"F1 / Esc", "Menú del juego (y volver al menú principal)", "Game menu (and back to the main menu)"},
+                {"Start + Select", "Menú del juego con mando (o pulsa un stick)", "Game menu on a gamepad (or click a stick)"},
                 {"Alt + Enter", "Pantalla completa", "Full screen"},
                 {"Shift + F1..F9", "Guardado rápido en la ranura 1-9 (solo)", "Quick save to slot 1-9 (alone)"},
-                {"F1..F9", "Cargar la ranura 1-9 (solo)", "Load slot 1-9 (alone)"},
+                {"F2..F9", "Cargar la ranura 2-9 (solo)", "Load slot 2-9 (alone)"},
                 {"Shift + P", "Pausa (solo)", "Pause (alone)"},
                 {"Tab", "Acelerar mientras la mantienes (solo)", "Fast forward while held (alone)"},
                 {"F", "Mostrar FPS (y la conexión, online)", "Show FPS (and the connection, online)"},
@@ -2090,6 +2129,7 @@ void screen_options(Front& f) {
             ImGui::EndTabItem();
         }
         if (ImGui::BeginTabItem("Online")) {
+            focus_on_enter(f);  // opened with a gamepad: the selected tab takes the focus
             ImGui::Spacing();
             ImGui::TextWrapped("%s", T("Retraso de entrada: cuántos fotogramas esperan los botones para que todos "
                                        "vean lo mismo. Automático (recomendado) empieza según el ping y se ajusta solo "
@@ -2125,6 +2165,7 @@ void screen_options(Front& f) {
             ImGui::EndTabItem();
         }
         if (ImGui::BeginTabItem(T("Tu Kirby", "Your Kirby"))) {
+            focus_on_enter(f);  // opened with a gamepad: the selected tab takes the focus
             ImGui::Spacing();
             ImGui::TextWrapped("%s", T("Tu color en las partidas online: todos los jugadores ven a tu Kirby así. "
                                        "Cada uno elige el suyo.",
@@ -2142,12 +2183,12 @@ void screen_options(Front& f) {
                 const bool selected = choice.rgb == current;
                 ImGui::PushID(choice.en);
                 const ImVec2 at = ImGui::GetCursorScreenPos();
-                if (ImGui::InvisibleButton("##c", ImVec2(116, 34))) {
+                if (ImGui::InvisibleButton("##c", ImVec2(116, 34), ImGuiButtonFlags_EnableNav)) {
                     f.settings.kirby_color = choice.rgb == kOriginalColor ? "" : kirby_color_text(choice.rgb);
                     f.kirby_override.clear();  // the choice replaces KAMO_KIRBY_COLOR in this window
                     changed = true;
                 }
-                const bool hovered = ImGui::IsItemHovered();
+                const bool hovered = ImGui::IsItemHovered() || (ImGui::IsItemFocused() && ImGui::GetIO().NavVisible);
                 dl->AddRectFilled(at, ImVec2(at.x + 116, at.y + 34), ImGui::ColorConvertFloat4ToU32(hovered ? kSoftHover : kSoft), 6);
                 if (selected) dl->AddRect(at, ImVec2(at.x + 116, at.y + 34), IM_COL32(255, 227, 109, 255), 6, 0, 2);
                 const std::uint32_t sw = choice.rgb == kOriginalColor ? 0xFF8CC8 : choice.rgb;
@@ -2162,9 +2203,12 @@ void screen_options(Front& f) {
             if (ImGui::Checkbox(T("Mostrar los nombres sobre los Kirby (online)", "Show names above the Kirbys (online)"),
                                 &f.settings.show_names))
                 changed = true;
+            ImGui::SameLine();
+            ImGui::TextColored(ImVec4(1.0f, 0.55f, 0.6f, 1.0f), "%s", T("Beta, no usar", "Beta, do not use"));
             ImGui::EndTabItem();
         }
         if (ImGui::BeginTabItem(T("Juego", "Game"))) {
+            focus_on_enter(f);  // opened with a gamepad: the selected tab takes the focus
             ImGui::Spacing();
             ImGui::TextUnformatted(T("Tu ROM:", "Your ROM:"));
             ImGui::TextDisabled("%s", utf8(f.rom).c_str());
@@ -2178,7 +2222,7 @@ void screen_options(Front& f) {
     if (changed) save_settings(f.dir, f.settings);
     draw_message(f);
     ImGui::SetCursorPos(ImVec2(28, ImGui::GetWindowHeight() - 62));
-    if (back_button(T("Volver", "Back"), 140)) { f.message.clear(); f.screen = Screen::Menu; }
+    if (back_button(T("Volver", "Back"), 140) || back_pressed()) { f.message.clear(); f.screen = Screen::Menu; }
 }
 
 // Options > Online: how copying the last saved online match to the single-player save went, shown
@@ -2210,6 +2254,11 @@ void note_online_copy(Front& f) {
 }
 
 }  // namespace
+
+bool use_spanish() {
+    detect_language();
+    return g_spanish;
+}
 
 bool run_frontend(std::vector<std::string>& args, gbarecomp::RunOptions& options,
                   const std::filesystem::path& dir) {
@@ -2318,11 +2367,18 @@ bool run_frontend(std::vector<std::string>& args, gbarecomp::RunOptions& options
                 continue;
             }
             ImGui_ImplSDL2_ProcessEvent(&e);
+            if (e.type == SDL_CONTROLLERBUTTONDOWN || e.type == SDL_KEYDOWN ||
+                (e.type == SDL_CONTROLLERAXISMOTION && std::abs(e.caxis.value) > 16000))
+                g_nav_input = true;
+            else if (e.type == SDL_MOUSEBUTTONDOWN || e.type == SDL_MOUSEWHEEL)
+                g_nav_input = false;
             if (e.type == SDL_QUIT) f.quit = true;
             if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_CLOSE) f.quit = true;
         }
         if (f.np && f.np->pump) f.np->pump(f.np->ctx);
 
+        g_nav_busy = f.capture_key >= 0 || io.WantTextInput ||
+                     ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
         ImGui_ImplOpenGL3_NewFrame();
         ImGui_ImplSDL2_NewFrame();
         ImGui::NewFrame();
@@ -2331,6 +2387,22 @@ bool run_frontend(std::vector<std::string>& args, gbarecomp::RunOptions& options
         ImGui::Begin("KAMO", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
                                       ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus);
         if (f.screen != Screen::Menu) draw_backdrop(f);
+        if (f.screen != f.shown) {
+            f.came_from = f.shown;
+            f.shown = f.screen;
+            f.entered = g_nav_input;
+        }
+        // Every screen but the title one is a centred page, at most 1100 x 860: on a big or
+        // full-screen window the panels stay together in the middle instead of spreading out.
+        const bool page = f.screen != Screen::Menu;
+        if (page) {
+            const ImVec2 avail = io.DisplaySize;
+            const ImVec2 size(std::min(avail.x, 1100.0f), std::min(avail.y, 860.0f));
+            ImGui::SetCursorPos(ImVec2(std::floor((avail.x - size.x) / 2), std::floor((avail.y - size.y) / 2)));
+            ImGui::BeginChild("##page", size, ImGuiChildFlags_AlwaysUseWindowPadding | ImGuiChildFlags_NavFlattened,
+                              ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoScrollbar |
+                                  ImGuiWindowFlags_NoScrollWithMouse);
+        }
         switch (f.screen) {
         case Screen::Setup: screen_setup(f); break;
         case Screen::Menu: screen_menu(f); break;
@@ -2339,6 +2411,8 @@ bool run_frontend(std::vector<std::string>& args, gbarecomp::RunOptions& options
         case Screen::Room: screen_room(f); break;
         case Screen::Options: screen_options(f); break;
         }
+        if (page) ImGui::EndChild();
+        f.entered = false;
         ImGui::End();
         ImGui::Render();
         glViewport(0, 0, int(io.DisplaySize.x * io.DisplayFramebufferScale.x),

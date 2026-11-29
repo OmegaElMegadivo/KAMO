@@ -57,9 +57,9 @@ See the [roadmap](docs/ROADMAP.md) for details.
    the first time it starts.) There are no macOS or Linux downloads yet: build KAMO from source
    ([Building](#building)) and start `./KAMO`.
 2. KAMO opens on its menu: **Play alone**, **Play online** or **Options**.
-3. In the game, **Esc** (or Start + Select on a gamepad) opens the game menu; **Back to main
-   menu** there, or closing the window, returns to KAMO's menu. **Options > Shortcuts** lists
-   the other keys.
+3. In the game, **F1** or **Esc** (or Start + Select on a gamepad) opens the game menu: display
+   and sound options, save states and the shortcuts. **Back to main menu** there, or closing the
+   window, returns to KAMO's menu. Every menu works with a gamepad too (B goes back).
 
 **16:9 screens.** The game was made for the GBA's 3:2 screen, so full screen on a 16:9 monitor
 leaves bars at the sides. **Options > Display and sound > Stretch to fill the screen** removes

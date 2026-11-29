@@ -107,7 +107,8 @@ target_compile_definitions(KAMO PRIVATE KAMO_RECOMP=1)
 # loopback netplay (see recomp/README.md). Built only on request.
 gbarecomp_target_netplay_view_probe(KAMO src/view_probe_adapter.cpp)
 # Added after the probe copies KAMO's sources: the menu belongs to the game only.
-target_sources(KAMO PRIVATE src/kamo_frontend.cpp src/kamo_settings.cpp src/kamo_update.cpp src/kamo_kirby.cpp)
+target_sources(KAMO PRIVATE src/kamo_frontend.cpp src/kamo_settings.cpp src/kamo_update.cpp src/kamo_kirby.cpp
+                            src/kamo_game_menu.cpp)
 # gbarecomp-hqx.dll and its complete source (third-party/hqx) next to KAMO.exe. The menu offers
 # HQ2x-HQ4x when the library is there, under the file name the runtime loads.
 gbarecomp_stage_hq2x(KAMO)

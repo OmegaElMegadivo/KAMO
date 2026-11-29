@@ -19,4 +19,7 @@ bool run_frontend(std::vector<std::string>& args, gbarecomp::RunOptions& options
 // when an online match ends: the room must not stay listed while KAMO keeps running.
 void close_online(int result);
 
+// The system language is Spanish (KAMO's texts are in Spanish then, English otherwise).
+bool use_spanish();
+
 }  // namespace kamo

@@ -23,7 +23,7 @@ struct Settings {
     std::string filter = "nearest";  // image filter: nearest, smooth, hq2x, hq3x or hq4x
     int input_delay = 0;       // online input delay in frames; 0 = automatic from the ping
     std::string kirby_color;   // online: this player's Kirby colour, "RRGGBB"; empty = original
-    bool show_names = true;    // online: players' names above their Kirbys
+    bool show_names = false;   // online: players' names above their Kirbys (beta, off by default)
     bool copy_online_progress = false;  // online: a saved match's progress goes to the single-player save
     bool lan = false;          // Play online opens on LAN / Direct IP rooms
     std::string lan_host;      // the last LAN / Direct IP address joined, "ip:port"
