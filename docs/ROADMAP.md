@@ -58,8 +58,9 @@ runtime used up to 0.1.x was retired in 0.2.x.
   Online; the host's save checked in a 2-window match, a guest's progress not yet)
 - [x] LAN / Direct IP rooms of 2-4 players from the menu, no sign-in: played between real PCs
   over Radmin VPN with 2 and 3 players (0.6.2)
-- [ ] Join a listed LAN room at the address its announce came from (Radmin VPN) (0.6.3, to be
-  checked)
+- [x] Join a listed LAN room at the address its announce came from (Radmin VPN) (0.6.3)
+- [ ] Raise the delay when many small waits slow the match (48-51 fps at delay 3), and a clear
+  "Play on LAN / Direct IP" button on the Discord sign-in screen (0.6.4, to be checked)
 - [ ] Even input margins between players: delay never under the link, ahead seat paced (0.6.3,
   to be checked)
 - [ ] Online rooms: everyone presses I'm ready, as in LAN rooms (0.6.3, to be checked)

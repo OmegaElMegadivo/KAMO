@@ -121,7 +121,9 @@ The lobby server picks the route when the host starts:
   three or four players (`recomp/patches/recomp-net-0003-delay-cap.patch`). It never lowers the
   delay under the link's round trip plus two frames, and a seat whose lead sits two frames under
   what the link allows is paced like one past the confirmed inputs: real matches had one player
-  at margin 0 (stalling, 56-57 fps) and another at 12, whatever the delay
+  at margin 0 (stalling, 56-57 fps) and another at 12, whatever the delay. It also raises the
+  delay when a 5 s window spent 5 % of its time waiting on rows, however small each wait: a
+  3-seat LAN room held delay 3 at 48-51 fps on every PC, and 59.7 at delay 6
   (`recomp/patches/recomp-net-0005-delay-link-floor-skew-pacing.patch`).
 - **I'm ready** (0.6.3): online rooms work like LAN rooms. Everyone, the host too, starts not
   ready and presses **I'm ready**; the choice is announced again after a roster change

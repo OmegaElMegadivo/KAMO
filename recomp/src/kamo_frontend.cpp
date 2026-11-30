@@ -1140,6 +1140,19 @@ bool sign_in_card(Front& f) {
             if (e && e[0]) { ImGui::Spacing(); centered_text(e, kBad); }
         }
     }
+    // LAN / Direct IP rooms need no sign-in; players missed the small switch in the corner and
+    // thought a LAN room needed Discord too.
+    ImGui::Dummy(ImVec2(0, 28));
+    centered_text(T("Las salas LAN / IP directa (misma red, Radmin VPN...) no necesitan Discord.",
+                    "LAN / Direct IP rooms (same network, Radmin VPN...) need no Discord."), kSoftInk);
+    ImGui::Dummy(ImVec2(0, 8));
+    if (big_button(T("Jugar en LAN / IP directa", "Play on LAN / Direct IP"), 400)) {
+        f.lan = true;
+        f.settings.lan = true;
+        save_settings(f.dir, f.settings);
+        f.message.clear();
+        f.next_list = 0;
+    }
     draw_message(f);
     ImGui::SetCursorPos(ImVec2(28, ImGui::GetWindowHeight() - 62));
     if (back_button(T("Volver", "Back"), 140) || back_pressed()) { f.message.clear(); f.screen = Screen::Menu; }
