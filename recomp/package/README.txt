@@ -16,8 +16,10 @@ Play
   picker needs zenity or kdialog; without them, start once with ./KAMO --use-rom <your ROM>.
 - Play alone, or Play online: sign in with Discord the first time, then create a room
   (public, or private with a password) or join one from the list. Everyone presses "I'm ready" and the host starts the match.
+- Keys: arrows move, Z is A (jump), X is B, C / V are L / R, Enter is Start, Right Shift is
+  Select. On a gamepad the d-pad or the left stick moves.
 - In the game, F1 or Esc (click a stick on a gamepad) opens the game menu: display, sound,
-  save states and the shortcuts. Online the match keeps running while it is open; "Save and
+  keyboard and gamepad buttons, save states and the shortcuts. Online the match keeps running while it is open; "Save and
   leave" there, or closing the window, saves the online match. The next match in a room
   goes on from the newest save.
 - Your progress is one save, alone and online: if you host, an online match goes on from your

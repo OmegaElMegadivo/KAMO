@@ -1,9 +1,12 @@
 #include "kamo_game_menu.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cstring>
+#include <fstream>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 #include "kamo_frontend.h"
 #include "kamo_settings.h"
@@ -105,6 +108,22 @@ const std::unordered_map<std::string, const char*>& spanish_texts() {
         {"Pause", "Pausa"},
         {"Fast forward while held", "Acelerar mientras la mantienes"},
         {"Show FPS (and the connection, online)", "Mostrar FPS (y la conexión, online)"},
+        // Controls (KAMO's own rows below)
+        {"Keyboard", "Teclado"},
+        {"Gamepad", "Mando"},
+        {"Keyboard key for this GBA button. Changes at once; the arrows move.",
+         "Tecla para este botón de la GBA. Cambia al momento; las flechas mueven."},
+        {"Gamepad button for this GBA button. Changes at once; the d-pad and the left stick move.",
+         "Botón del mando para este botón de la GBA. Cambia al momento; la cruceta y el stick izquierdo mueven."},
+        {"Default controls", "Controles por defecto"},
+        {"Keyboard and gamepad back to their defaults (A = Z, B = X).",
+         "Teclado y mando como venían (A = Z, B = X)."},
+        {"Other", "Otra"},
+        {"Space", "Espacio"},
+        {"Right Shift", "Shift derecho"},
+        {"Left Shift", "Shift izquierdo"},
+        {"Backspace", "Retroceso"},
+        {"Right Ctrl", "Ctrl derecho"},
     };
     return texts;
 }
@@ -134,9 +153,168 @@ const Shortcut kShortcuts[] = {
     {"kamo.shortcut.fps", "F", "Show FPS (and the connection, online)"},
 };
 
-RecompRuntimeUiItem g_items[std::size(kShortcuts)];
+// Controls: the GBA buttons a player may move, on the keyboard (keybinds.ini [player1], SDL key
+// names, the same file Options > Controls writes) and on a gamepad (input.ini [mapping], SDL
+// gamepad sources). The game re-reads both as soon as a row changes (keys "input.*").
+struct ControlButton { const char* id; const char* label; const char* key; const char* pad; };
+const ControlButton kControls[] = {
+    {"a", "A", "Z", "a"},
+    {"b", "B", "X", "b"},
+    {"l", "L", "C", "leftshoulder"},
+    {"r", "R", "V", "rightshoulder"},
+    {"start", "Start", "Return", "start"},
+    {"select", "Select", "Right Shift", "back"},
+};
+constexpr std::size_t kControlCount = std::size(kControls);
+
+// Choices: the keys and gamepad buttons on offer, then "Other" (a key chosen in Options).
+const char* const kKeyNames[] = {"Z", "X", "C", "V", "A", "S", "D", "Q", "W", "E",
+                                 "Space", "Return", "Right Shift", "Left Shift", "Backspace", "Right Ctrl"};
+const char* const kKeyLabels[] = {"Z", "X", "C", "V", "A", "S", "D", "Q", "W", "E",
+                                  "Space", "Enter", "Right Shift", "Left Shift", "Backspace", "Right Ctrl", "Other"};
+const char* const kPadNames[] = {"a", "b", "x", "y", "leftshoulder", "rightshoulder",
+                                 "lefttrigger+", "righttrigger+", "start", "back"};
+const char* const kPadLabels[] = {"A / Cross", "B / Circle", "X / Square", "Y / Triangle", "LB / L1", "RB / R1",
+                                  "LT / L2", "RT / R2", "Start", "Back / Select", "Other"};
+constexpr int kKeyOther = static_cast<int>(std::size(kKeyNames));
+constexpr int kPadOther = static_cast<int>(std::size(kPadNames));
+
+constexpr const char* kKeyPrefix = "input.kamo.key.";
+constexpr const char* kPadPrefix = "input.kamo.pad.";
+constexpr const char* kResetKey = "input.kamo.reset";
+
+std::string g_item_keys[kControlCount * 2];
+
+std::string trim_text(const std::string& s) {
+    const auto b = s.find_first_not_of(" \t\r\n");
+    const auto e = s.find_last_not_of(" \t\r\n");
+    return b == std::string::npos ? std::string{} : s.substr(b, e - b + 1);
+}
+
+std::string lower(std::string s) {
+    for (auto& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return s;
+}
+
+// The control a menu key names: its index, and whether it is the gamepad row.
+int control_of(const char* key, bool& pad) {
+    if (!key) return -1;
+    const char* id = nullptr;
+    if (std::strncmp(key, kKeyPrefix, std::strlen(kKeyPrefix)) == 0) { pad = false; id = key + std::strlen(kKeyPrefix); }
+    else if (std::strncmp(key, kPadPrefix, std::strlen(kPadPrefix)) == 0) { pad = true; id = key + std::strlen(kPadPrefix); }
+    else return -1;
+    for (std::size_t i = 0; i < kControlCount; ++i)
+        if (std::strcmp(id, kControls[i].id) == 0) return static_cast<int>(i);
+    return -1;
+}
+
+// input.ini: the gamepad source of control `c`. A [mapping.<guid>] section (one gamepad's own
+// binds) wins over [mapping]; set_pad_source writes every one of them.
+std::string pad_source(std::size_t c) {
+    std::ifstream in(g_dir / "input.ini");
+    std::string line, section, global, own;
+    while (std::getline(in, line)) {
+        line = trim_text(line);
+        if (line.empty() || line[0] == '#' || line[0] == ';') continue;
+        if (line[0] == '[') { section = line; continue; }
+        const auto eq = line.find('=');
+        if (eq == std::string::npos || trim_text(line.substr(0, eq)) != kControls[c].id) continue;
+        const auto value = lower(trim_text(line.substr(eq + 1)));
+        if (section == "[mapping]") global = value;
+        else if (section.rfind("[mapping.", 0) == 0 && own.empty()) own = value;
+    }
+    if (!own.empty()) return own;
+    return global.empty() ? std::string(kControls[c].pad) : global;
+}
+
+void set_pad_source(std::size_t c, const std::string& value) {
+    std::vector<std::string> lines;
+    {
+        std::ifstream in(g_dir / "input.ini");
+        std::string line;
+        while (std::getline(in, line)) lines.push_back(line);
+    }
+    const std::string id = kControls[c].id;
+    std::string column = id;
+    column.resize(std::max<std::size_t>(column.size() + 1, 12), ' ');  // input.ini's key column
+    std::string section;
+    bool has_mapping = false, in_mapping = false, written_global = false;
+    std::size_t mapping_end = lines.size();
+    for (std::size_t i = 0; i < lines.size(); ++i) {
+        const auto t = trim_text(lines[i]);
+        if (!t.empty() && t[0] == '[') {
+            if (in_mapping) mapping_end = i;
+            section = t;
+            in_mapping = t == "[mapping]";
+            has_mapping |= in_mapping;
+            continue;
+        }
+        const auto eq = t.find('=');
+        if (eq == std::string::npos || trim_text(t.substr(0, eq)) != id) continue;
+        if (section == "[mapping]" || section.rfind("[mapping.", 0) == 0) {
+            lines[i] = column + "= " + value;
+            written_global |= section == "[mapping]";
+        }
+    }
+    if (!written_global) {
+        if (!has_mapping) { lines.push_back("[mapping]"); mapping_end = lines.size(); }
+        lines.insert(lines.begin() + static_cast<std::ptrdiff_t>(mapping_end), column + "= " + value);
+    }
+    std::ofstream out(g_dir / "input.ini", std::ios::trunc);
+    for (const auto& line : lines) out << line << "\n";
+}
+
+int menu_get(const char* key, int* out) {
+    bool pad = false;
+    const int c = control_of(key, pad);
+    if (c < 0 || !out) return 0;
+    if (pad) {
+        const auto source = pad_source(static_cast<std::size_t>(c));
+        *out = kPadOther;
+        for (int i = 0; i < kPadOther; ++i)
+            if (source == kPadNames[i]) *out = i;
+    } else {
+        KeyBinding keys[kButtonCount];
+        load_keys(g_dir, keys);
+        *out = kKeyOther;
+        for (const auto& k : keys)
+            if (std::strcmp(k.id, kControls[c].id) == 0)
+                for (int i = 0; i < kKeyOther; ++i)
+                    if (lower(k.key) == lower(kKeyNames[i])) *out = i;
+    }
+    return 1;
+}
+
+int menu_set(const char* key, int value) {
+    bool pad = false;
+    const int c = control_of(key, pad);
+    if (c < 0) return 0;
+    if (pad) {
+        if (value >= 0 && value < kPadOther) set_pad_source(static_cast<std::size_t>(c), kPadNames[value]);
+    } else if (value >= 0 && value < kKeyOther) {
+        KeyBinding keys[kButtonCount];
+        load_keys(g_dir, keys);
+        for (auto& k : keys)
+            if (std::strcmp(k.id, kControls[c].id) == 0) k.key = kKeyNames[value];
+        save_keys(g_dir, keys);
+    }
+    return 1;  // "Other" stays as it is: a key chosen in Options > Controls
+}
+
+void reset_controls() {
+    KeyBinding keys[kButtonCount];
+    load_keys(g_dir, keys);
+    for (auto& k : keys)
+        for (const auto& c : kControls)
+            if (std::strcmp(k.id, c.id) == 0) k.key = c.key;
+    save_keys(g_dir, keys);
+    for (std::size_t c = 0; c < kControlCount; ++c) set_pad_source(c, kControls[c].pad);
+}
+
+RecompRuntimeUiItem g_items[std::size(kShortcuts) + kControlCount * 2 + 1];
 
 int menu_action(const char* key) {
+    if (key && std::strcmp(key, kResetKey) == 0) { reset_controls(); return 1; }
     return key && std::strncmp(key, "kamo.shortcut.", 14) == 0;  // shortcut rows do nothing
 }
 
@@ -168,8 +346,36 @@ void setup_game_menu(gbarecomp::RunOptions& options, const std::filesystem::path
     static const std::string font = (dir / "assets" / "fonts" / "LatoLatin-Bold.ttf").string();
     gbarecomp::set_runtime_ui_font(font.c_str());
 
+    std::size_t n = 0;
+    for (std::size_t i = 0; i < kControlCount * 2; ++i) {
+        const bool pad = i >= kControlCount;
+        const ControlButton& c = kControls[i % kControlCount];
+        g_item_keys[i] = std::string(pad ? kPadPrefix : kKeyPrefix) + c.id;
+        RecompRuntimeUiItem& item = g_items[n++];
+        item = {};
+        item.key = g_item_keys[i].c_str();
+        item.section = pad ? "Gamepad" : "Keyboard";
+        item.label = c.label;
+        item.description = pad ? "Gamepad button for this GBA button. Changes at once; the d-pad and the left stick move."
+                               : "Keyboard key for this GBA button. Changes at once; the arrows move.";
+        item.type = RECOMP_RUNTIME_UI_CHOICE;
+        item.minimum = 0;
+        item.maximum = pad ? kPadOther : kKeyOther;
+        item.step = 1;
+        item.choices = pad ? kPadLabels : kKeyLabels;
+        item.choice_count = pad ? std::size(kPadLabels) : std::size(kKeyLabels);
+    }
+    {
+        RecompRuntimeUiItem& item = g_items[n++];
+        item = {};
+        item.key = kResetKey;
+        item.section = "Gamepad";
+        item.label = "Default controls";
+        item.description = "Keyboard and gamepad back to their defaults (A = Z, B = X).";
+        item.type = RECOMP_RUNTIME_UI_ACTION;
+    }
     for (std::size_t i = 0; i < std::size(kShortcuts); ++i) {
-        RecompRuntimeUiItem& item = g_items[i];
+        RecompRuntimeUiItem& item = g_items[n++];
         item = {};
         item.key = kShortcuts[i].key;
         item.section = "Shortcuts";
@@ -178,7 +384,9 @@ void setup_game_menu(gbarecomp::RunOptions& options, const std::filesystem::path
         item.type = RECOMP_RUNTIME_UI_ACTION;
     }
     options.ui_extra_items = g_items;
-    options.ui_extra_item_count = std::size(g_items);
+    options.ui_extra_item_count = n;
+    options.ui_get = menu_get;
+    options.ui_set = menu_set;
     options.ui_action = menu_action;
     options.ui_changed = menu_changed;
 }

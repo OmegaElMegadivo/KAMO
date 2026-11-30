@@ -58,9 +58,11 @@ See the [roadmap](docs/ROADMAP.md) for details.
    ([Building](#building)) and start `./KAMO`.
 2. KAMO opens on its menu: **Play alone**, **Play online** or **Options**.
 3. In the game, **F1** or **Esc** (or a stick click, L3 / R3, on a gamepad) opens the game menu: display
-   and sound options, save states and the shortcuts, alone and online. **Back to main menu**
-   there, or closing the window, returns to KAMO's menu. Every menu works with a gamepad too
-   (B goes back).
+   and sound options, the keyboard and gamepad buttons, save states and the shortcuts, alone and
+   online. **Back to main menu** there, or closing the window, returns to KAMO's menu. Every menu
+   works with a gamepad too (B goes back).
+4. Keys: arrows move, **Z** is A (jump), **X** is B, **C** / **V** are L / R, **Enter** is Start,
+   **Right Shift** is Select. On a gamepad the d-pad or the left stick moves.
 
 **16:9 screens.** The game was made for the GBA's 3:2 screen, so full screen on a 16:9 monitor
 leaves bars at the sides. **Options > Display and sound > Stretch to fill the screen** removes

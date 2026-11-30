@@ -118,7 +118,14 @@ The lobby server picks the route when the host starts:
   (`recomp/patches/recomp-net-0001-host-relay-without-ice.patch`).
 - **Input delay**: the match starts at no more than 7 frames (the lobby's ping runs through its
   server and overstates a direct link), and the delay controller may climb to 10 frames with
-  three or four players (`recomp/patches/recomp-net-0003-delay-cap.patch`).
+  three or four players (`recomp/patches/recomp-net-0003-delay-cap.patch`). It never lowers the
+  delay under the link's round trip plus two frames, and a seat whose lead sits two frames under
+  what the link allows is paced like one past the confirmed inputs: real matches had one player
+  at margin 0 (stalling, 56-57 fps) and another at 12, whatever the delay
+  (`recomp/patches/recomp-net-0005-delay-link-floor-skew-pacing.patch`).
+- **I'm ready** (0.6.3): online rooms work like LAN rooms. Everyone, the host too, starts not
+  ready and presses **I'm ready**; the choice is announced again after a roster change
+  (`rnet_lobby_set_manual_ready`, `recomp/patches/recomp-net-0006-manual-ready.patch`).
 - **A player who stops answering**: the others see "Waiting for player N" over the game, and
   the match ends after 20 seconds instead of 60 (`recomp/patches/gbarecomp-0010-netplay-waits.patch`).
 - **The online menu** (F1, Esc, a stick click) is the same menu as alone, with only what changes

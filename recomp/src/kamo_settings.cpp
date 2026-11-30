@@ -109,7 +109,7 @@ std::string check_rom(const std::filesystem::path& rom) {
 
 void load_keys(const std::filesystem::path& dir, KeyBinding (&keys)[kButtonCount]) {
     static const KeyBinding defaults[kButtonCount] = {
-        {"a", "A", "X"},           {"b", "B", "Z"},
+        {"a", "A", "Z"},           {"b", "B", "X"},
         {"l", "L", "C"},           {"r", "R", "V"},
         {"start", "Start", "Return"}, {"select", "Select", "Right Shift"},
         {"up", "Up", "Up"},        {"down", "Down", "Down"},

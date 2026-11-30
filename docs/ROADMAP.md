@@ -21,6 +21,8 @@ runtime used up to 0.1.x was retired in 0.2.x.
   options (kept for the next game) and the list of shortcuts (0.5.0)
 - [x] Every menu works with a gamepad or the keyboard (B / Esc goes back), and stays centred on a
   big or full-screen window (0.5.0)
+- [ ] Keyboard A = Z, B = X by default; the left stick moves; keyboard and gamepad buttons change
+  from the game menu (F1 > Keyboard / Gamepad) and apply at once (0.6.3, to be checked)
 - [x] The three multiplayer sub-games with four consoles (test `subgames`)
 - [ ] Coverage of the whole game, including bosses
 - [ ] Full single-player playthrough without issues
@@ -54,8 +56,13 @@ runtime used up to 0.1.x was retired in 0.2.x.
 - [x] No console window next to the game on Windows (0.5.2)
 - [ ] Write online progress back to each player's single-player save (on by default, Options >
   Online; the host's save checked in a 2-window match, a guest's progress not yet)
-- [ ] LAN / Direct IP rooms of 2-4 players from the menu, no sign-in (built; a real match, on one
-  PC and between PCs, is still to be tested)
+- [x] LAN / Direct IP rooms of 2-4 players from the menu, no sign-in: played between real PCs
+  over Radmin VPN with 2 and 3 players (0.6.2)
+- [ ] Join a listed LAN room at the address its announce came from (Radmin VPN) (0.6.3, to be
+  checked)
+- [ ] Even input margins between players: delay never under the link, ahead seat paced (0.6.3,
+  to be checked)
+- [ ] Online rooms: everyone presses I'm ready, as in LAN rooms (0.6.3, to be checked)
 
 ## 3. Release
 

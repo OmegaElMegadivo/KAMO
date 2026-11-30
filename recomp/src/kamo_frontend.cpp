@@ -1046,6 +1046,8 @@ bool ensure_lobby(Front& f) {
         gbarecomp_seam::configure_netplay(gi, *f.options, f.dir.string());
         f.np = recomp_netplay_host_callbacks();
         g_lobby_opened = f.np != nullptr;
+        // Online rooms work like LAN rooms: everyone, the host too, presses "I'm ready".
+        rnet_lobby_set_manual_ready(1);
         g_online_log = f.dir / "netplay" / "online.log";
         online_log("---- KAMO %s online, lobby %s", KAMO_VERSION,
                    f.np && f.np->default_url ? f.np->default_url(f.np->ctx) : "?");
@@ -2183,7 +2185,10 @@ void screen_options(Front& f) {
         if (ImGui::BeginTabItem(T("Controles", "Controls"))) {
             focus_on_enter(f);  // opened with a gamepad: the selected tab takes the focus
             ImGui::Spacing();
-            ImGui::TextDisabled("%s", T("Teclado. Los mandos funcionan solos.", "Keyboard. Gamepads work on their own."));
+            ImGui::TextDisabled("%s", T("Teclado. Los mandos funcionan solos (cruceta o stick izquierdo); sus botones "
+                                        "se cambian en el menú del juego (F1 > Mando).",
+                                        "Keyboard. Gamepads work on their own (d-pad or left stick); their buttons "
+                                        "change in the game menu (F1 > Gamepad)."));
             if (ImGui::BeginTable("keys", 2, ImGuiTableFlags_RowBg)) {
                 ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, 120);
                 ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthStretch);
