@@ -51,6 +51,30 @@ Bump the version in `project()` of `recomp/CMakeLists.txt`, build, run the tests
 `KAMO-Setup-<version>.exe`. On Linux and macOS, `tools/kamo_package.sh` writes
 `KAMO-<version>-<OS>-<arch>.tar.gz` and `SHA256SUMS-<OS>-<arch>.txt`.
 
+### Automatic Windows release
+
+`.github/workflows/release.yml` does all of the above when a version tag is pushed:
+
+```powershell
+git tag v0.6.5      # must match the version in recomp/CMakeLists.txt
+git push origin v0.6.5
+```
+
+It checks out the tag, recompiles the ROM, builds from scratch, runs every test, packages, and
+publishes the release with generated notes (edit them afterwards). A failed test publishes
+nothing. Running it by hand from the Actions tab makes a draft release by default.
+
+The game cannot be built without the ROM, so the workflow runs on a self-hosted runner, never on
+GitHub's machines. One-time setup, by a repository admin, on a Windows PC with everything in
+[`recomp/README.md`](recomp/README.md) plus Inno Setup 6 and the GitHub CLI:
+
+1. Settings > Actions > Runners > New self-hosted runner; add the label `kamo`. Install it in a
+   short path outside any synced folder and run it under your own user account.
+2. Set the environment variable `KAMO_ROM` on that PC to the path of the ROM, then restart the
+   runner.
+3. Settings > Actions > General: require approval for workflows from all outside collaborators.
+   The release workflow only starts from a tag or by hand, never from a pull request; keep it so.
+
 ## Changes to GBARecomp and recomp-ui
 
 Both are submodules. KAMO's few changes to them live as patches in `recomp/patches/`

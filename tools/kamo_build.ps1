@@ -1,13 +1,35 @@
 # Builds the recompiled KAMO (KAMO.exe and KAMOViewProbe.exe) with a RAM watchdog.
 # The generated game is large: each compile job can take ~2 GB. The build is stopped if free
 # physical memory falls below -MinFreeGB, so a build can never exhaust the machine.
-param([int]$Jobs = 6, [double]$MinFreeGB = 5, [string]$BuildDir = "build-recomp")
+# -Rom <file> first builds the recompiler and recompiles your ROM into generated/ (needed once,
+# and again after changing recomp/game.toml).
+param([int]$Jobs = 6, [double]$MinFreeGB = 5, [string]$BuildDir = "build-recomp", [string]$Rom = "")
 
 $ErrorActionPreference = "Stop"
+if ($Rom) {
+    if (-not (Test-Path $Rom -PathType Leaf)) { "ROM not found: $Rom"; exit 2 }
+    $Rom = (Resolve-Path $Rom).Path   # relative to the caller's folder, not the repository
+}
 $root = Split-Path $PSScriptRoot -Parent
 Set-Location $root
 if (Test-Path "C:\msys64\mingw64\bin") { $env:PATH = "C:\msys64\mingw64\bin;$env:PATH" }
 New-Item -ItemType Directory -Force $BuildDir | Out-Null
+
+if ($Rom) {
+    $log = "$BuildDir\recompile.log"
+    "Building the recompiler (build-gbarecomp) and recompiling the ROM into generated/b8ke..."
+    $env:GBARECOMP_CORE = Join-Path $root "build-gbarecomp\gba_recompile.exe"
+    $steps = @(
+        "cmake -S external/gbarecomp -B build-gbarecomp -G Ninja -DCMAKE_BUILD_TYPE=Release",
+        "cmake --build build-gbarecomp --target gba_recompile -j $Jobs",
+        "python external/gbarecomp/tools/cli.py build --rom `"$Rom`" --output generated/b8ke --config recomp/game.toml --codegen-shards 64 --force"
+    )
+    Set-Content $log ""
+    foreach ($step in $steps) {
+        cmd /c "$step >> `"$log`" 2>&1"
+        if ($LASTEXITCODE -ne 0) { Get-Content $log -Tail 20; "recompiling failed (log: $log)"; exit 1 }
+    }
+}
 
 cmake -S recomp -B $BuildDir -G Ninja -DCMAKE_BUILD_TYPE=Release *> "$BuildDir\configure.log"
 if ($LASTEXITCODE -ne 0) { Get-Content "$BuildDir\configure.log" -Tail 20; exit 1 }
