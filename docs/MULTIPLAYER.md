@@ -145,7 +145,9 @@ recomp-net 0.1.12 (`recomp/patches/recomp-net-0002-lan-room.patch`) and switches
   for private IPv4 addresses only. A PC only lists rooms if Windows Firewall lets KAMO receive
   on a private network. Anyone can also type the host's address (**Join by address**,
   port 7777 when none is given); the host's **Connection** line shows it and the PC's other
-  addresses.
+  addresses. A listed room is joined at the address its announce came from, not the one written
+  in it, so a room heard over a virtual LAN (Radmin VPN, a second network card) is joined there
+  (`recomp/patches/recomp-net-0004-lan-list-source-address.patch`).
 - **I'm ready** is kept when players join or leave, and when the host's **Start match** sets the
   input delay: the room then asks every player to confirm the new settings before it starts.
 - The match takes the command line's routes: a direct pair for two players, the host's hub for
