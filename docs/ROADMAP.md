@@ -17,6 +17,8 @@ runtime used up to 0.1.x was retired in 0.2.x.
   GBARecomp's wider view)
 - [ ] Image filters in Options: sharp pixels, smooth, HQ2x/HQ3x/HQ4x (built; not yet checked in
   the game)
+- [ ] Graphics card choice in Options > Display and sound (dedicated by default on laptops with
+  two, integrated, or none); to be checked on a laptop with two
 - [x] Game menu (F1, Esc, a stick click) in KAMO's look and language, with the Display and sound
   options (kept for the next game) and the list of shortcuts (0.5.0)
 - [x] Every menu works with a gamepad or the keyboard (B / Esc goes back), and stays centred on a
@@ -64,6 +66,17 @@ runtime used up to 0.1.x was retired in 0.2.x.
 - [ ] Even input margins between players: delay never under the link, ahead seat paced (0.6.3,
   to be checked)
 - [ ] Online rooms: everyone presses I'm ready, as in LAN rooms (0.6.3, to be checked)
+- [ ] A slow PC no longer raises everyone's input delay: a raise that buys no pace is taken back
+  (three windows, one slow: the delay stays at 3 instead of climbing to 8; to be checked between
+  real PCs)
+- [ ] Lighter frames with three or four players: a fast session digest and longer spans for
+  linked consoles (rollback, on a Ryzen 9 5900HS: 3 players 15.5 -> 11.0 ms a frame, 4 players
+  21.4 -> 15.4 ms; to be checked between real PCs)
+- [x] What a frame costs each PC, in the F line and in online.log, and the graphics device in
+  the log
+- [ ] 60 fps with four players on a slower PC: every PC runs four consoles on one core (15.4 ms
+  a frame in rollback, 10.4 in delay-sync on a Ryzen 9 5900HS). Next: a cheaper per-frame save
+  in rollback (about 5 ms of it), or delay-sync rooms with a delay controller
 
 ## 3. Release
 

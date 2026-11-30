@@ -34,6 +34,7 @@
 #include "recomp_net/lobby_client.h"
 
 #include "kamo_game.h"
+#include "kamo_gpu.h"
 #include "kamo_kirby.h"
 #include "kamo_settings.h"
 #include "kamo_update.h"
@@ -1929,6 +1930,7 @@ void screen_room(Front& f) {
                            short_endpoint(l.bind_endpoint).c_str(), short_endpoint(l.peer_endpoint).c_str(),
                            l.input_delay, l.rollback ? "rollback" : "delay-sync", f.settings.filter.c_str(),
                            l.resume_path.empty() ? "" : ", resuming the saved match");
+                online_log("graphics: %s (choice %s)", graphics_adapter_name().c_str(), f.settings.gpu.c_str());
                 f.start_game = true;
                 return;
             } catch (const std::exception& e) {
@@ -2185,14 +2187,52 @@ void screen_options(Front& f) {
             }
             if (f.hqx)
                 ImGui::TextWrapped("%s", T("HQ2x-HQ4x redondean los bordes del pixel art y usan más CPU. Online, si el "
-                                           "juego le va lento a un jugador, sube el retraso de entrada de todos: con 3 o 4 "
+                                           "juego le va lento a un jugador, la partida va más lenta para todos: con 3 o 4 "
                                            "jugadores, Suave o HQ2x pesan menos.",
                                            "HQ2x-HQ4x round off the edges of the pixel art and use more CPU. Online, if "
-                                           "the game runs slowly for one player, the input delay rises for everyone: with "
+                                           "the game runs slowly for one player, the match slows down for everyone: with "
                                            "3 or 4 players, Smooth or HQ2x is lighter."));
             else
                 ImGui::TextDisabled(T("HQ2x-HQ4x necesitan %s junto a KAMO.exe.", "HQ2x-HQ4x need %s next to KAMO.exe."),
                                     GBARECOMP_HQ2X_MODULE_NAME);
+            {   // The graphics device (kamo_gpu.h). "Integrated" is a Windows preference.
+                struct Gpu { const char* id; const char* es; const char* en; };
+                static const Gpu kGpus[] = {
+                    {"auto", "Automática (la dedicada si hay dos)", "Automatic (the dedicated one if there are two)"},
+#if defined(_WIN32)
+                    {"integrated", "Integrada (ahorro de energía)", "Integrated (power saving)"},
+#endif
+                    {"software", "Ninguna: solo el procesador", "None: the processor only"},
+                };
+                const char* gpu_names[std::size(kGpus)];
+                int gpu = 0;
+                for (int i = 0; i < int(std::size(kGpus)); ++i) {
+                    gpu_names[i] = T(kGpus[i].es, kGpus[i].en);
+                    if (f.settings.gpu == kGpus[i].id) gpu = i;
+                }
+                ImGui::Spacing();
+                ImGui::SetNextItemWidth(320);
+                if (ImGui::Combo(T("Tarjeta gráfica", "Graphics card"), &gpu, gpu_names, int(std::size(kGpus)))) {
+                    f.settings.gpu = kGpus[gpu].id;
+                    apply_gpu_choice(f.settings.gpu, true);
+                    changed = true;
+                }
+                static const std::string adapter = graphics_adapter_name();  // as this KAMO started
+                ImGui::PushTextWrapPos(0);
+                if (!adapter.empty())
+                    ImGui::TextDisabled(T("Ahora: %s. Un cambio se aplica al abrir KAMO de nuevo.",
+                                          "Now: %s. A change applies the next time KAMO starts."), adapter.c_str());
+                else
+                    ImGui::TextDisabled("%s", T("Un cambio se aplica al abrir KAMO de nuevo.",
+                                                "A change applies the next time KAMO starts."));
+                ImGui::TextDisabled("%s", T("El procesador dibuja el juego; la tarjeta solo lo amplía a la ventana. Si el "
+                                            "juego no llega a 60 FPS (tecla F), prueba otra opción aquí y el filtro "
+                                            "\"Píxeles nítidos\".",
+                                            "The processor draws the game; the card only scales it to the window. If "
+                                            "the game stays under 60 FPS (F key), try another choice here and the "
+                                            "\"Sharp pixels\" filter."));
+                ImGui::PopTextWrapPos();
+            }
             ImGui::EndTabItem();
         }
         if (ImGui::BeginTabItem(T("Controles", "Controls"))) {

@@ -31,10 +31,21 @@
 #include "kamo_frontend.h"
 #include "kamo_game.h"
 #include "kamo_game_menu.h"
+#include "kamo_gpu.h"
 #include "kamo_settings.h"
 #include "kamo_update.h"
 #include "player_config.h"
 #include "runtime.h"
+
+#if defined(_WIN32)
+// On a PC with an integrated and a dedicated GPU (most gaming laptops), the NVIDIA and AMD
+// drivers give an application the integrated one unless its executable exports these. The
+// player can still choose in Options > Display and sound (kamo_gpu.h) or in Windows Settings.
+extern "C" {
+__declspec(dllexport) DWORD NvOptimusEnablement = 0x00000001;
+__declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
+}
+#endif
 
 namespace {
 
@@ -218,6 +229,8 @@ int main(int argc, char** argv) {
 #endif
     const auto dir = gbarecomp::player_config_directory(options, argv[0]);
     install_crash_notes(dir);
+    // Before any window: the graphics device chosen in Options (the menu and the game).
+    kamo::apply_gpu_choice(kamo::load_settings(dir).gpu, false);
 
     auto netplay = kamo::make_netplay_launch();
     std::vector<std::string> args(argv, argv + argc);
