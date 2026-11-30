@@ -41,10 +41,11 @@ KAMO uses **input-based netcode** instead:
 
 ### Rollback and delay-sync
 
-Two players use **rollback** by default: local input applies immediately, remote input is
-predicted, and when the prediction is wrong the consoles are restored and re-run. Three or four
-players use **delay-sync**: input applies a few frames after it is pressed (`--netplay-delay`,
-default 6). Both modes work at every size.
+Two players use **rollback** by default: local input applies after the delay, remote input is
+waited for a few milliseconds and then predicted, and when the prediction is wrong the consoles
+are restored and re-run. From the command line three or four players use **delay-sync**: input
+applies a few frames after it is pressed (`--netplay-delay`, default 6). Rooms from the menu
+start in rollback at every size. Both modes work at every size.
 
 **Input delay.** From the menu, the host's delay starts from the room's pings: it must cover the
 slowest path an input takes, which with three or four players is guest → host → guest. The
@@ -125,6 +126,13 @@ The lobby server picks the route when the host starts:
   delay when a 5 s window spent 5 % of its time waiting on rows, however small each wait: a
   3-seat LAN room held delay 3 at 48-51 fps on every PC, and 59.7 at delay 6
   (`recomp/patches/recomp-net-0005-delay-link-floor-skew-pacing.patch`).
+- **A raise must buy pace.** The delay covers inputs that travel too long. It does nothing for
+  a PC that cannot run the consoles at full speed: its inputs are late at every delay, and the
+  whole room runs at its pace. Three windows with one at 25 ms a frame ran at 39 fps while the
+  delay climbed 3 -> 5 -> 8. A raise made while the room runs under 58.5 frames a second is now
+  judged ten seconds later: if the room gained less than 1 frame a second, the delay goes back
+  and no raise is tried for 2 minutes (doubling up to 10 while it keeps failing)
+  (`recomp/patches/recomp-net-0007-raise-must-buy-pace.patch`).
 - **I'm ready** (0.6.3): online rooms work like LAN rooms. Everyone, the host too, starts not
   ready and presses **I'm ready**; the choice is announced again after a roster change
   (`rnet_lobby_set_manual_ready`, `recomp/patches/recomp-net-0006-manual-ready.patch`).
@@ -182,15 +190,54 @@ Kirby in it and shows the players' names above their Kirbys.
 - Lobby seat `s` plays cable port `seat_machine[s]`. For testing several windows on one PC,
   `KAMO_KIRBY_COLOR=RRGGBB` gives one window its own colour.
 
+## What a frame costs
+
+Every PC runs all the consoles of the match on one processor core, and with rollback it also
+saves and digests the whole session after every frame. Measured on a Ryzen 9 5900HS with one
+window per player on the same PC (so each window had less than a whole PC):
+
+| Players | Rollback | Delay-sync |
+|---|---|---|
+| 3 | 11.0 ms (15.5 in 0.6.4) | not measured again (10.8 in 0.6.4) |
+| 4 | 15.4 ms (21.4 in 0.6.4) | 10.4 ms (15.5 in 0.6.4) |
+
+A frame lasts 16.7 ms: in 0.6.4 four players in rollback could not hold 60 fps even there, and a
+slower PC did not with three. The match then runs at the pace of that PC for everyone. Two
+changes brought the cost down; every player needs the same KAMO version, as before:
+
+- The session digest is a fast one, about 2 ms a frame less in rollback
+  (`recomp/patches/gbarecomp-0015-fast-session-digest.patch`).
+- Linked consoles run in longer spans (`recomp/patches/gbarecomp-0017-linked-console-spans.patch`).
+  A console's code comes back to the scheduler at every function return, after 16-37 cycles on
+  average, and each time the devices of every console were advanced: about 20,000 passes a
+  frame with four consoles. A console now goes on up to the span it was given, and while every
+  console is in multiplayer serial mode (the shortest transfer takes 5755 cycles) that span is
+  up to 1023 cycles instead of 63: about 2,000 passes a frame. With either scheduling the test
+  suite ends with the same work RAM and picture on every console (`link2`, `link4`,
+  `subgames`).
+
+What is left in rollback is saving the whole session after every frame (about 5 ms with four
+consoles). Rooms from the menu start in rollback at every size; delay-sync for three or four is
+lighter but has no delay controller, and is still to be tried between real PCs.
+
+Two test switches for runs without players (never set by the menu): `GBA_NETPLAY_TEST_WORK_MS=<n>`
+adds that much work to every frame of one window, a slow PC; `GBA_NETPLAY_TEST_MASH=<frames>`
+changes that window's buttons every so many frames.
+
 ## Diagnosing a match
 
 - **In the game**, **F** shows the FPS and, online, a line with a quality dot (green, yellow,
   red): the input lag, the current delay, the **margin** (how many frames early the other
   players' inputs arrive; at 0 or below the match waits or rolls back) and rollback frames per
-  second (`recomp/patches/gbarecomp-0004-netplay-quality.patch`).
+  second (`recomp/patches/gbarecomp-0004-netplay-quality.patch`), then what a frame cost this
+  PC in the last second (`this PC 13 ms`, marked `(slow)` from 15: a frame lasts 16.7 ms).
 - **`netplay/online.log`** next to `KAMO.exe` records the room (players, connection status), the
   start (delay and why), the route each PC takes, a connection summary every 30 seconds
   (fps, margin, delay, rollback, freezes), how the match ended, and every lobby error code.
+  Each summary ends with what a frame costs this PC: running every console (`sim`), showing the
+  picture (`draw`) and re-running frames after a wrong prediction (`rollback work`)
+  (`recomp/patches/gbarecomp-0016-netplay-frame-cost.patch`). The launch also names the graphics
+  device (`graphics: ...`).
   Public addresses are shortened to their last number. Over 512 KB it moves to `online.old.log`.
 - Lobby errors are shown with what to do and their code, for example `ice_not_connected` or
   `host_relay_unproven` when a guest cannot reach the host.

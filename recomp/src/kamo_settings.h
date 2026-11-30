@@ -21,7 +21,8 @@ struct Settings {
     bool stretch = false;      // picture stretched over the whole window or screen, no bars
     int volume = 100;          // 0..100
     std::string filter = "nearest";  // image filter: nearest, smooth, hq2x, hq3x or hq4x
-    int input_delay = 0;       // online input delay in frames; 0 = automatic from the ping
+    std::string gpu = "auto";  // graphics device: auto, integrated or software (kamo_gpu.h)
+    int input_delay = 0;      // online input delay in frames; 0 = automatic from the ping
     std::string kirby_color;   // online: this player's Kirby colour, "RRGGBB"; empty = original
     bool show_names = false;   // online: players' names above their Kirbys (beta, off by default)
     bool copy_online_progress = true;  // online: a saved match's progress goes to the single-player save

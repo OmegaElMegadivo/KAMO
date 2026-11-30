@@ -73,6 +73,11 @@ shows no more of the level.
 Smooth, or HQ2x, HQ3x and HQ4x, which round off the edges of the pixel art and use more CPU.
 Online, each player picks their own.
 
+**Graphics card.** The processor draws the game; the graphics card only scales the picture to the
+window. On a PC with two (most gaming laptops) KAMO asks for the dedicated one. **Options >
+Display and sound > Graphics card** shows the one in use and lets you pick the integrated one or
+none; a change applies the next time KAMO starts.
+
 Each time its menu opens, KAMO checks for a new version and updates itself after checking the
 download's size and SHA-256 against the release: an installed copy runs the new installer, a
 portable copy (the zip) swaps its own files for the new ones and opens again. Your settings, ROM
@@ -113,7 +118,12 @@ your Kirby in it. Names above the Kirbys are there too, as a beta (off by defaul
 **Input lag.** With **Automatic** (the default) the match starts from the room's pings and then
 adjusts the delay by itself while you play. A number in **Options > Online** fixes it instead:
 lower responds sooner, higher stutters less. Press **F** while playing online to see the
-connection (lag, delay, margin, rollback).
+connection (lag, delay, margin, rollback) and what a frame costs your PC.
+
+**Speed.** Every PC runs the consoles of every player, so the match goes at the pace of the
+slowest PC: a frame lasts 16.7 ms, and a PC that needs more for three or four consoles slows
+everyone down. The **F** line marks that PC as **slow**; closing other programs, plugging the
+laptop in and the Sharp pixels filter help. A slow PC no longer raises the input delay.
 
 **Your progress.** Alone and online share one save: every match starts from each player's
 single-player save, and each saved match writes your console's save back to it (**Options > Online >
