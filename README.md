@@ -38,6 +38,7 @@ reproduced by the GBARecomp runtime.
 | | |
 |---|---|
 | Single player | ✅ Playable |
+| True widescreen 16:9, single player | 🧪 Beta (0.7.0): four view distances, HUD at the screen edges |
 | Online co-op, 2 players (public and private rooms) | ✅ Tested between two PCs |
 | Online co-op, 3–4 players | 🧪 Testing: no port to open (direct ICE links, 0.6.0); not yet played between real PCs |
 | LAN / Direct IP rooms, 2–4 players, no sign-in | 🧪 Testing: not yet played in a real match |
