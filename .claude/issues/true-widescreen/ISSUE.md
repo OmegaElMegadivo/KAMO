@@ -49,7 +49,10 @@ any sprite outside x in [-width, 240]. `recomp/game.toml` lists those six THUMB 
 `[[thumb_alu_immediate_override]]` (0x081561E0/E6 plain sprites, 0x0815666C/72 and
 0x0815679E/A2 affine sprites; the Y limits y + height >= 0 and y <= 160 at 0x081561F0/F8,
 0x0815667E/84 and 0x0815678E/92); while margins are on, `sprite_limits()` moves them to the
-margins. OAM Y is 8 bits, so `sprite_y()` (`g_ws_obj_attr_y_provider`) reads a Y in the rows
+margins. OAM X is 9 bits and hardware reads 256-511 as negative, but the right margin reaches
+past 255 from 284 wide on: `decode_sprite_x()` (`g_ws_obj_attr_x_provider`) reads a value as
+left of the screen only when that lands in or near the left margin. Without it, objects on the
+right only appeared once they were well inside the view. OAM Y is 8 bits, so `sprite_y()` (`g_ws_obj_attr_y_provider`) reads a Y in the rows
 below the screen as below, not as wrapped above.
 Without widescreen (and online) the callback is not installed and the original values are used.
 Checked with an A/B capture of the title demo: items and objects appear in the margins.

@@ -308,11 +308,21 @@ int sprite_y(int, std::uint16_t attr0, std::uint16_t attr1, std::uint16_t attr2,
     return 1;
 }
 
+// Sprite X is 9 bits, which hardware reads as -256..255. The view's right margin reaches past 255,
+// so a value from 256 up means right of the screen unless it lands in (or just left of) the left
+// margin. The two never overlap at any distance (a sprite is at most 64 pixels wide, 128 when
+// affine double-size).
+int decode_sprite_x(int raw) {
+    if (raw < 256) return raw;
+    const int left = raw - 512;
+    return left + 128 >= g.sprite_left ? left : raw;
+}
+
 int sprite_x(int, std::uint16_t attr0, std::uint16_t attr1, std::uint16_t attr2, int* out_x) {
-    const auto* icon = g.room ? hud_icon(attr0, attr1, attr2) : nullptr;
-    if (!icon) return 0;
+    if (!g.room) return 0;
+    const auto* icon = hud_icon(attr0, attr1, attr2);
     const int raw = attr1 & 511;
-    *out_x = (raw >= 256 ? raw - 512 : raw) + icon->dx;
+    *out_x = icon ? (raw >= 256 ? raw - 512 : raw) + icon->dx : decode_sprite_x(raw);
     return 1;
 }
 
