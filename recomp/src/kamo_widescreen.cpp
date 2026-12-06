@@ -5,12 +5,14 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
 
 #include "gba_bus.h"
 #include "gba_ppu.h"
 #include "runtime.h"
 #include "runtime_arm.h"
 #include "runtime_bus_bridge.h"
+#include "view_config.h"
 
 // How the game draws a room (facts about the game's memory, see .claude/issues/true-widescreen):
 // each player's level state holds three background descriptors, one per room layer. A layer
@@ -58,7 +60,10 @@ struct Layer {
     int width = 0, height = 0;          // in tiles
     int origin_x = 0, origin_y = 0;     // full-tilemap tile under hardware tile (0, 0) of the screen
     int hofs = 0, vofs = 0;             // scroll registers this frame
-    bool mirror = false;                // a one-screen picture: continue it mirrored, not repeated
+    // How the margins continue past the map's edges: repeat it (backgrounds drawn to loop), mirror
+    // it (a one-screen picture, which would leave a seam), or hold its edge tiles (the room itself:
+    // the game never shows past it, and the edge row is usually solid ground or sky).
+    enum class Edge { Repeat, Mirror, Hold } edge = Edge::Repeat;
 };
 
 struct State {
@@ -67,7 +72,9 @@ struct State {
     std::uint32_t extra_left = 0;
     int last_status = -1;
     bool log = false;
-    int sprite_left = 0, sprite_right = 240;  // sprite limits the game uses while margins are on
+    // Sprite limits the game uses while margins are on, and the rows above/below the screen.
+    int sprite_left = 0, sprite_right = 240, sprite_top = 0, sprite_bottom = 160;
+    int extra_top = 0, extra_bottom = 0;
 } g;
 
 int floor_div(int value, int d) { return value >= 0 ? value / d : -((-value + d - 1) / d); }
@@ -93,15 +100,30 @@ std::uint16_t source_entry(const Layer& l, int tile_x, int tile_y) {
     return static_cast<std::uint16_t>(u16_at(l.map + (std::size_t(y) * l.width + x) * 2));
 }
 
-// The entry a margin shows. A one-screen picture is not drawn to repeat, so its right edge next to
-// its left edge leaves a seam: past either edge it continues as its own mirror image instead.
+// Map coordinate `v` on an axis of `size` tiles, per the layer's edge rule. Sets `flipped` when the
+// tile shows mirrored.
+int edge_coordinate(Layer::Edge edge, int v, int size, bool& flipped) {
+    flipped = false;
+    if (v >= 0 && v < size) return v;
+    switch (edge) {
+    case Layer::Edge::Hold: return std::clamp(v, 0, size - 1);
+    case Layer::Edge::Mirror: {
+        const int m = wrap(v, 2 * size);
+        flipped = m >= size;
+        return flipped ? 2 * size - 1 - m : m;
+    }
+    default: return wrap(v, size);
+    }
+}
+
+// The entry a margin shows: the tile at the neighbouring map position, past the map's edges as the
+// layer's edge rule says.
 std::uint16_t margin_entry(const Layer& l, int tile_x, int tile_y) {
-    if (!l.mirror) return source_entry(l, tile_x, tile_y);
-    const int x = l.origin_x + tile_x;
-    if (x >= 0 && x < l.width) return source_entry(l, tile_x, tile_y);
-    const int period = 2 * l.width, m = wrap(x, period);
-    const int mirrored = m < l.width ? m : period - 1 - m;
-    return static_cast<std::uint16_t>(source_entry(l, mirrored - l.origin_x, tile_y) ^ (m < l.width ? 0 : 0x400));
+    bool flip_x, flip_y;
+    const int x = edge_coordinate(l.edge, l.origin_x + tile_x, l.width, flip_x);
+    const int y = edge_coordinate(l.edge, l.origin_y + tile_y, l.height, flip_y);
+    const unsigned entry = u16_at(l.map + (std::size_t(y) * l.width + x) * 2);
+    return static_cast<std::uint16_t>(entry ^ (flip_x ? 0x400 : 0) ^ (flip_y ? 0x800 : 0));
 }
 
 // The hardware map entry of text BG `bg` at hardware tile (x, y).
@@ -139,8 +161,8 @@ void prepare_layer(gba::GbaBus& bus, const std::uint8_t* io, const std::uint8_t*
     if (flags & kFlagWindow) {
         out.origin_x += int(u16_at(d + kBgCopiedScrollX)) / 8;
         out.origin_y += int(u16_at(d + kBgCopiedScrollY)) / 8;
-    } else {
-        out.mirror = width * 8 <= int(gba::GbaPpu::kScreenWidth);
+    } else if (width * 8 <= int(gba::GbaPpu::kScreenWidth)) {
+        out.edge = Layer::Edge::Mirror;
     }
     out.hofs = u16_at(io + 0x10 + bg * 4) & 0x1FF;
     out.vofs = u16_at(io + 0x12 + bg * 4) & 0x1FF;
@@ -159,22 +181,33 @@ void prepare_layer(gba::GbaBus& bus, const std::uint8_t* io, const std::uint8_t*
     out.ready = compared > 0 && matched * 100 >= compared * kMinMatchPercent;
 }
 
-// The game's sprite routines skip a sprite unless x + width >= 0 and x <= 240 (game.toml lists
-// the exact compares). Objects already exist a little past the screen, so with margins on the
-// limits move out to the margins and those objects are drawn there instead of popping in.
+// The game's sprite routines skip a sprite unless x + width >= 0, x <= 240, y + height >= 0 and
+// y <= 160 (game.toml lists the exact compares). Objects already exist a little past the screen,
+// so with margins on the limits move out to the margins and those objects are drawn there
+// instead of popping in.
 int sprite_limits(std::uint32_t pc, std::uint32_t original, std::uint32_t* out) {
     if (!g.room) return 0;
+    int limit;
+    std::uint32_t expected;
     switch (pc) {
-    case 0x081561E0: case 0x0815666C: case 0x0815679E:
-        if (original != 0) return 0;
-        *out = static_cast<std::uint32_t>(g.sprite_left);
-        return 1;
-    case 0x081561E6: case 0x08156672: case 0x081567A2:
-        if (original != 240) return 0;
-        *out = static_cast<std::uint32_t>(g.sprite_right);
-        return 1;
+    case 0x081561E0: case 0x0815666C: case 0x0815679E: limit = g.sprite_left; expected = 0; break;
+    case 0x081561E6: case 0x08156672: case 0x081567A2: limit = g.sprite_right; expected = 240; break;
+    case 0x081561F0: case 0x0815667E: case 0x0815678E: limit = g.sprite_top; expected = 0; break;
+    case 0x081561F8: case 0x08156684: case 0x08156792: limit = g.sprite_bottom; expected = 160; break;
+    default: return 0;
     }
-    return 0;
+    if (original != expected) return 0;  // not the instruction game.toml describes: keep it
+    *out = static_cast<std::uint32_t>(limit);
+    return 1;
+}
+
+// Sprite Y is 8 bits, so a sprite just under the screen and one just above it share values. With
+// rows below the screen, a Y that lands there means below; the rest wraps above, as on hardware.
+int sprite_y(int, std::uint16_t attr0, std::uint16_t, std::uint16_t, int* out_y) {
+    if (!g.room || (!g.extra_top && !g.extra_bottom)) return 0;
+    const int raw = attr0 & 0xFF;
+    *out_y = raw < 160 + g.extra_bottom ? raw : raw - 256;
+    return 1;
 }
 
 int tile_provider(int bg, int hw_x, int screen_y, std::uint16_t* entry) {
@@ -189,6 +222,7 @@ void install(std::uint32_t extra_left, std::uint32_t) {
     g.log = std::getenv("KAMO_WS_LOG") != nullptr;
     gba::g_ws_tilemap_provider = tile_provider;
     g_runtime_thumb_alu_imm_override = sprite_limits;
+    gba::g_ws_obj_attr_y_provider = sprite_y;
     gba::publish_read_only_wide_bg_providers(nullptr, true);
     gba::g_ws_authored_margin_layers = 1;
     gba::g_ws_pillarbox = 1;  // until the first room is verified
@@ -201,6 +235,7 @@ void frame(const gbarecomp::ExtendedViewFrameInfo* info) {
     for (auto& l : g.layers) l = Layer{};
     int status = 0;  // 0 no room, 1 room too narrow, 2 margins on
     int view_left = static_cast<int>(g.extra_left);
+    int view_top = info ? static_cast<int>(info->extra_top) : 0;
     if (bus && info && info->io && info->view_width > gba::GbaPpu::kScreenWidth) {
         const std::uint8_t* ewram = bus->ewram_ptr();
         const unsigned player = ewram[kLocalPlayerId - 0x02000000] & 3;
@@ -216,7 +251,8 @@ void frame(const gbarecomp::ExtendedViewFrameInfo* info) {
                 if (dispcnt & (0x100u << bg)) prepare_layer(*bus, info->io, d, bg, g.layers[bg]);
             }
         }
-        const Layer& main = g.layers[room_bg];
+        Layer& main = g.layers[room_bg];
+        main.edge = Layer::Edge::Hold;
         if (main.ready) {
             const int view = static_cast<int>(info->view_width);
             const int room_width = main.width * 8;
@@ -231,15 +267,27 @@ void frame(const gbarecomp::ExtendedViewFrameInfo* info) {
                     g.room = true;
                     status = 2;
                 }
+                // The same vertically. A room shorter than the view keeps its top row at the
+                // view's top; what is left below repeats the room's bottom row.
+                const int view_h = static_cast<int>(info->view_height);
+                const int camera_y = main.origin_y * 8 + main.vofs;
+                const int top_lo = std::max(0, camera_y + view_h - main.height * 8);
+                const int top_hi = std::min(camera_y, view_h - static_cast<int>(gba::GbaPpu::kScreenHeight));
+                view_top = top_lo <= top_hi ? std::clamp(view_top, top_lo, top_hi) : std::max(0, top_hi);
             } else {
                 status = 1;
             }
         }
     }
     gba::g_ws_native_view_left = view_left;
+    gba::g_ws_native_view_top = view_top;
     if (g.room) {
+        g.extra_top = view_top;
+        g.extra_bottom = static_cast<int>(info->view_height) - static_cast<int>(gba::GbaPpu::kScreenHeight) - view_top;
         g.sprite_left = -view_left;
         g.sprite_right = static_cast<int>(info->view_width) - view_left;
+        g.sprite_top = -g.extra_top;
+        g.sprite_bottom = 160 + g.extra_bottom;
     }
     gba::g_ws_pillarbox = g.room ? 0 : 1;
     if (g.log && status != g.last_status) {
@@ -252,12 +300,29 @@ void frame(const gbarecomp::ExtendedViewFrameInfo* info) {
     g.last_status = status;
 }
 
+// The view's height follows its width, so every distance is 16:9.
+void view_geometry(gbarecomp::ViewGeometry* geometry, int, int) {
+    if (!geometry || geometry->width <= gba::GbaPpu::kScreenWidth) return;
+    std::uint32_t height = 160;
+    for (const auto& d : kWidescreenDistances)
+        if (geometry->width >= d.width) height = d.height;
+    geometry->height = height;
+    geometry->extra_top = (height - 160) / 2;
+    geometry->extra_bottom = height - 160 - geometry->extra_top;
+}
+
 }  // namespace
 
+std::uint16_t widescreen_width(int distance) {
+    const int last = static_cast<int>(std::size(kWidescreenDistances)) - 1;
+    return kWidescreenDistances[std::clamp(distance, 0, last)].width;
+}
+
 void configure_widescreen(gbarecomp::RunOptions& options) {
-    options.max_view_width = kWidescreenWidth;
+    options.max_view_width = kWidescreenDistances[std::size(kWidescreenDistances) - 1].width;
     options.extended_view_init = install;
     options.extended_view_frame = frame;
+    options.view_geometry = view_geometry;
 }
 
 }  // namespace kamo

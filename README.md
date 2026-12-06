@@ -71,7 +71,8 @@ See the [roadmap](docs/ROADMAP.md) for details.
 leaves bars at the sides. **Options > Display and sound > Stretch to fill the screen** removes
 them, alone and online (each player chooses for their own screen): the picture gets wider and
 shows no more of the level. **True widescreen (beta)**, next to it, shows more of each room at
-the sides instead, with the game's own scenery; it works in single player only, and menus,
+the sides instead, with the game's own scenery, and its **distance** shows even more of the
+room with smaller pixels; it works in single player only, and menus,
 maps, cutscenes and narrow rooms keep black bars.
 
 **Picture.** **Options > Display and sound > Image filter**: Sharp pixels (the original look),

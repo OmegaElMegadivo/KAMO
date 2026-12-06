@@ -1,7 +1,9 @@
 # Issue #18: true 16:9 widescreen
 
 **Status:** first version, single player only, beta (`recomp/src/kamo_widescreen.cpp`).
-Options > Display and sound > True widescreen passes `--view-width 284`; `main.cpp` then installs
+Options > Display and sound > True widescreen passes `--view-width` from
+`kWidescreenDistances` (284x160, 320x180, 356x200, 384x216; the Distance slider, saved as
+`widescreen_distance`); `main.cpp` then installs
 the Kirby view policy (never for netplay). `KAMO_WS_LOG=1` prints each status change.
 
 ## How it works
@@ -20,8 +22,12 @@ the Kirby view policy (never for netplay). `KAMO_WS_LOG=1` prints each status ch
 - Every frame each layer is checked against the hardware map (three rows of on-screen tiles,
   95% must match). Only verified layers fill the margins; without a verified BG3 the margins are
   black. That also covers menus, the map, cutscenes and sub-games.
-- The native picture is placed with `g_ws_native_view_left` so the wide view stays inside the
-  room: at a room's edge the picture slides over. Rooms narrower than 284 pixels get bars.
+- The native picture is placed with `g_ws_native_view_left` and `g_ws_native_view_top` (patch
+  `gbarecomp-0019-native-view-top.patch`) so the wide view stays inside the room: at a room's
+  edge the picture slides over. Rooms narrower than the view get bars; a room shorter than the
+  view keeps its top row at the top and repeats its bottom row below (the room layer holds its
+  edge tiles past the map; backgrounds repeat or mirror). `view_geometry` sets the height from
+  the width, so every distance is 16:9.
 - The addresses come from the public katam decompilation (no licence; read as reference only,
   approved by the maintainer, no code copied).
 
@@ -36,16 +42,19 @@ margins.
 The game spawns room objects about 32 pixels past each screen edge, but its sprite routines skip
 any sprite outside x in [-width, 240]. `recomp/game.toml` lists those six THUMB compares as
 `[[thumb_alu_immediate_override]]` (0x081561E0/E6 plain sprites, 0x0815666C/72 and
-0x0815679E/A2 affine sprites); while margins are on, `sprite_limits()` moves them to the margins.
+0x0815679E/A2 affine sprites; the Y limits y + height >= 0 and y <= 160 at 0x081561F0/F8,
+0x0815667E/84 and 0x0815678E/92); while margins are on, `sprite_limits()` moves them to the
+margins. OAM Y is 8 bits, so `sprite_y()` (`g_ws_obj_attr_y_provider`) reads a Y in the rows
+below the screen as below, not as wrapped above.
 Without widescreen (and online) the callback is not installed and the original values are used.
 Checked with an A/B capture of the title demo: items and objects appear in the margins.
 
 ## Not done yet
 
-- HUD: it stays with the native picture, so it slides by up to 22 pixels at room edges (sprites
-  such as "DEMO" too). Anchoring it needs `g_ws_bg_xy_provider` for the HUD layer and a way to
+- HUD: it stays with the native picture, so it slides at room edges (sprites such as "DEMO"
+  too); at 384x216 near a room's top it sits up to 56 pixels above the bottom. Anchoring it needs `g_ws_bg_xy_provider` for the HUD layer and a way to
   tell HUD sprites from world sprites.
 - Objects more than about 32 pixels past the native edge do not exist yet (the game spawns them
-  there), so wider views than 284 would show them popping in.
+  there): from 356 wide, one can appear in the outer pixels of the margin.
 - No full playthrough yet: boss rooms, water/HDMA effects and the pause menu are unchecked.
 - Online: `GbaNetplayViewPolicy` stays `supported = false` (`kamo_game.cpp`).

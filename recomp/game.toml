@@ -6123,3 +6123,28 @@ note = "affine sprite part: x + width >= 0 (left screen limit)"
 [[thumb_alu_immediate_override]]
 addr = 0x081567A2
 note = "affine sprite part: x <= 240 (right screen limit)"
+
+# The same routines' vertical limits (y + height >= 0, y <= 160), for the taller widescreen views.
+[[thumb_alu_immediate_override]]
+addr = 0x081561F0
+note = "sprite draw: y + height >= 0 (top screen limit)"
+
+[[thumb_alu_immediate_override]]
+addr = 0x081561F8
+note = "sprite draw: y <= 160 (bottom screen limit)"
+
+[[thumb_alu_immediate_override]]
+addr = 0x0815667E
+note = "affine sprite draw: y + height >= 0 (top screen limit)"
+
+[[thumb_alu_immediate_override]]
+addr = 0x08156684
+note = "affine sprite draw: y <= 160 (bottom screen limit)"
+
+[[thumb_alu_immediate_override]]
+addr = 0x0815678E
+note = "affine sprite part: y + height >= 0 (top screen limit)"
+
+[[thumb_alu_immediate_override]]
+addr = 0x08156792
+note = "affine sprite part: y <= 160 (bottom screen limit)"

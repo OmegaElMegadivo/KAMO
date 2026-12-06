@@ -2349,6 +2349,21 @@ void screen_options(Front& f) {
                                        &f.settings.widescreen);
             hint(T("Al jugar solo, muestra más de cada sala a los lados. Online se juega en 3:2.",
                    "Playing alone, shows more of each room at the sides. Online stays 3:2."));
+            if (f.settings.widescreen) {
+                constexpr int kLast = int(std::size(kWidescreenDistances)) - 1;
+                const auto& d = kWidescreenDistances[std::clamp(f.settings.widescreen_distance, 0, kLast)];
+                char label[32];
+                std::snprintf(label, sizeof(label), "%d (%dx%d)", f.settings.widescreen_distance + 1, d.width, d.height);
+                ImGui::Indent();
+                ImGui::SetNextItemWidth(260);
+                changed |= ImGui::SliderInt(T("Distancia", "Distance"), &f.settings.widescreen_distance, 0, kLast,
+                                            label, ImGuiSliderFlags_AlwaysClamp);
+                hint(T("Más lejos se ve más nivel con píxeles más pequeños. 2 y 4 quedan exactos en pantallas "
+                       "1080p y 1440p. En las más lejanas algún enemigo puede aparecer cerca del borde.",
+                       "Farther shows more of the level with smaller pixels. 2 and 4 fit 1080p and 1440p screens "
+                       "exactly. At the farthest, an enemy can appear near the edge."));
+                ImGui::Unindent();
+            }
             ImGui::SetNextItemWidth(320);
             changed |= ImGui::SliderInt(T("Volumen", "Volume"), &f.settings.volume, 0, 100, "%d%%");
             const ImageFilter* offered[std::size(kImageFilters)];
@@ -2791,7 +2806,7 @@ bool run_frontend(std::vector<std::string>& args, gbarecomp::RunOptions& options
     const bool online = options.netplay && options.netplay->enabled;
     if (f.settings.widescreen && !online) {
         args.push_back("--view-width");
-        args.push_back(std::to_string(kWidescreenWidth));
+        args.push_back(std::to_string(widescreen_width(f.settings.widescreen_distance)));
     }
     // Alone, the game window can be reshaped only with Stretch on (online windows always can).
     options.freely_resizable_window = f.settings.stretch;

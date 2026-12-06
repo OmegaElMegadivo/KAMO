@@ -55,6 +55,7 @@ Settings load_settings(const std::filesystem::path& dir) {
         else if (key == "fullscreen") s.fullscreen = value == "1";
         else if (key == "stretch") s.stretch = value == "1";
         else if (key == "widescreen_beta") s.widescreen = value == "1";
+        else if (key == "widescreen_distance") s.widescreen_distance = std::clamp(to_int(value, 0), 0, 3);
         else if (key == "volume") s.volume = std::clamp(to_int(value, 10), 0, 100);
         else if (key == "filter") s.filter = value;  // the menu checks it (kImageFilters)
         else if (key == "gpu") s.gpu = gpu_choice(value);
@@ -75,6 +76,8 @@ void save_settings(const std::filesystem::path& dir, const Settings& s) {
         << "scale = " << s.scale << "\n"
         << "fullscreen = " << (s.fullscreen ? 1 : 0) << "\n"
         << "stretch = " << (s.stretch ? 1 : 0) << "\n"
+        << "widescreen_beta = " << (s.widescreen ? 1 : 0) << "\n"
+        << "widescreen_distance = " << s.widescreen_distance << "\n"
         << "volume = " << s.volume << "\n"
         << "filter = " << s.filter << "\n"
         << "gpu = " << s.gpu << "\n"
