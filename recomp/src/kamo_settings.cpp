@@ -1,6 +1,7 @@
 #include "kamo_settings.h"
 
 #include <algorithm>
+#include <cctype>
 #include <fstream>
 #include <iterator>
 #include <sstream>
@@ -51,9 +52,15 @@ Settings load_settings(const std::filesystem::path& dir) {
         const auto key = trim(line.substr(0, eq)), value = trim(line.substr(eq + 1));
         if (key == "name") s.name = value.substr(0, 24);
         else if (key == "scale") s.scale = std::clamp(to_int(value, 3), 1, 8);
-        else if (key == "fullscreen") s.fullscreen = value == "1";
+        else if (key == "fullscreen") s.fullscreen = std::clamp(to_int(value, 0), 0, 2);
+        else if (key == "show_fps") s.show_fps = value == "1";
+        else if (key == "enhanced_audio") s.enhanced_audio = value == "1";
+        else if (key == "colors") s.colors = std::clamp(to_int(value, 0), 0, 3);
+        else if (key == "scanlines") s.scanlines = std::clamp(to_int(value, 0), 0, 3);
         else if (key == "stretch") s.stretch = value == "1";
-        else if (key == "volume") s.volume = std::clamp(to_int(value, 100), 0, 100);
+        else if (key == "widescreen_beta") s.widescreen = value == "1";
+        else if (key == "widescreen_distance") s.widescreen_distance = std::clamp(to_int(value, 0), 0, 3);
+        else if (key == "volume") s.volume = std::clamp(to_int(value, 10), 0, 100);
         else if (key == "filter") s.filter = value;  // the menu checks it (kImageFilters)
         else if (key == "gpu") s.gpu = gpu_choice(value);
         else if (key == "input_delay") s.input_delay = std::clamp(to_int(value, 0), 0, 10);
@@ -63,6 +70,8 @@ Settings load_settings(const std::filesystem::path& dir) {
         else if (key == "lan") s.lan = value == "1";
         else if (key == "lan_host") s.lan_host = value.substr(0, 63);
     }
+    // The menu offers one picture choice: older files could have both on, and widescreen wins.
+    if (s.widescreen) s.stretch = false;
     return s;
 }
 
@@ -71,8 +80,14 @@ void save_settings(const std::filesystem::path& dir, const Settings& s) {
     out << "[kamo]\n"
         << "name = " << s.name << "\n"
         << "scale = " << s.scale << "\n"
-        << "fullscreen = " << (s.fullscreen ? 1 : 0) << "\n"
+        << "fullscreen = " << s.fullscreen << "\n"
+        << "show_fps = " << (s.show_fps ? 1 : 0) << "\n"
+        << "enhanced_audio = " << (s.enhanced_audio ? 1 : 0) << "\n"
+        << "colors = " << s.colors << "\n"
+        << "scanlines = " << s.scanlines << "\n"
         << "stretch = " << (s.stretch ? 1 : 0) << "\n"
+        << "widescreen_beta = " << (s.widescreen ? 1 : 0) << "\n"
+        << "widescreen_distance = " << s.widescreen_distance << "\n"
         << "volume = " << s.volume << "\n"
         << "filter = " << s.filter << "\n"
         << "gpu = " << s.gpu << "\n"
@@ -110,7 +125,7 @@ std::string check_rom(const std::filesystem::path& rom) {
     return gba::sha1(bytes.data(), bytes.size()).hex() == kRomSha1 ? std::string{} : "wrong-rom";
 }
 
-void load_keys(const std::filesystem::path& dir, KeyBinding (&keys)[kButtonCount]) {
+void default_keys(KeyBinding (&keys)[kButtonCount]) {
     static const KeyBinding defaults[kButtonCount] = {
         {"a", "A", "Z"},           {"b", "B", "X"},
         {"l", "L", "C"},           {"r", "R", "V"},
@@ -119,6 +134,10 @@ void load_keys(const std::filesystem::path& dir, KeyBinding (&keys)[kButtonCount
         {"left", "Left", "Left"},  {"right", "Right", "Right"},
     };
     std::copy(std::begin(defaults), std::end(defaults), std::begin(keys));
+}
+
+void load_keys(const std::filesystem::path& dir, KeyBinding (&keys)[kButtonCount]) {
+    default_keys(keys);
     std::ifstream in(dir / "keybinds.ini");
     std::string line;
     bool player1 = false;
@@ -166,6 +185,64 @@ void save_keys(const std::filesystem::path& dir, const KeyBinding (&keys)[kButto
         if (!written[k]) missing.push_back(std::string(keys[k].id) + " = " + keys[k].key);
     lines.insert(lines.begin() + static_cast<std::ptrdiff_t>(player1_end), missing.begin(), missing.end());
     std::ofstream out(dir / "keybinds.ini", std::ios::trunc);
+    for (const auto& line : lines) out << line << "\n";
+}
+
+std::string load_pad_button(const std::filesystem::path& dir, int b) {
+    if (b < 0 || b >= kPadButtonCount) return {};
+    std::ifstream in(dir / "input.ini");
+    std::string line, section, global, own;
+    while (std::getline(in, line)) {
+        line = trim(line);
+        if (line.empty() || line[0] == '#' || line[0] == ';') continue;
+        if (line[0] == '[') { section = line; continue; }
+        const auto eq = line.find('=');
+        if (eq == std::string::npos || trim(line.substr(0, eq)) != kPadButtons[b].id) continue;
+        auto value = trim(line.substr(eq + 1));
+        std::transform(value.begin(), value.end(), value.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        if (section == "[mapping]") global = value;
+        else if (section.rfind("[mapping.", 0) == 0 && own.empty()) own = value;
+    }
+    if (!own.empty()) return own;
+    return global.empty() ? std::string(kPadButtons[b].source) : global;
+}
+
+void save_pad_button(const std::filesystem::path& dir, int b, const std::string& source) {
+    if (b < 0 || b >= kPadButtonCount) return;
+    std::vector<std::string> lines;
+    {
+        std::ifstream in(dir / "input.ini");
+        std::string line;
+        while (std::getline(in, line)) lines.push_back(line);
+    }
+    const std::string id = kPadButtons[b].id;
+    std::string column = id;
+    column.resize(std::max<std::size_t>(column.size() + 1, 12), ' ');  // input.ini's key column
+    std::string section;
+    bool has_mapping = false, in_mapping = false, written_global = false;
+    std::size_t mapping_end = lines.size();
+    for (std::size_t i = 0; i < lines.size(); ++i) {
+        const auto t = trim(lines[i]);
+        if (!t.empty() && t[0] == '[') {
+            if (in_mapping) mapping_end = i;
+            section = t;
+            in_mapping = t == "[mapping]";
+            has_mapping |= in_mapping;
+            continue;
+        }
+        const auto eq = t.find('=');
+        if (eq == std::string::npos || trim(t.substr(0, eq)) != id) continue;
+        if (section == "[mapping]" || section.rfind("[mapping.", 0) == 0) {
+            lines[i] = column + "= " + source;
+            written_global |= section == "[mapping]";
+        }
+    }
+    if (!written_global) {
+        if (!has_mapping) { lines.push_back("[mapping]"); mapping_end = lines.size(); }
+        lines.insert(lines.begin() + static_cast<std::ptrdiff_t>(mapping_end), column + "= " + source);
+    }
+    std::ofstream out(dir / "input.ini", std::ios::trunc);
     for (const auto& line : lines) out << line << "\n";
 }
 

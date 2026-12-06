@@ -17,9 +17,15 @@ inline std::string utf8(const std::filesystem::path& p) {
 struct Settings {
     std::string name;          // online display name
     int scale = 3;             // window size, times the 240x160 screen
-    bool fullscreen = false;
+    int fullscreen = 0;        // 0 windowed, 1 borderless, 2 exclusive
+    bool show_fps = false;     // frames per second in a corner
+    bool enhanced_audio = false;  // the runtime's high-precision mix
+    int colors = 0;            // screen colors: 0 vivid, 1 GBA, 2 GBA SP front light, 3 GBA SP backlight
+    int scanlines = 0;         // 0 off, 1 light, 2 medium, 3 strong
     bool stretch = false;      // picture stretched over the whole window or screen, no bars
-    int volume = 100;          // 0..100
+    bool widescreen = false;   // alone: a 16:9 view that shows more of each room (beta)
+    int widescreen_distance = 0;  // index into kWidescreenDistances: 0 nearest, higher shows more
+    int volume = 10;           // 0..100; low by default, the game is loud
     std::string filter = "nearest";  // image filter: nearest, smooth, hq2x, hq3x or hq4x
     std::string gpu = "auto";  // graphics device: auto, integrated or software (kamo_gpu.h)
     int input_delay = 0;      // online input delay in frames; 0 = automatic from the ping
@@ -47,8 +53,32 @@ struct KeyBinding {
     std::string key;    // SDL key name
 };
 inline constexpr int kButtonCount = 10;
+void default_keys(KeyBinding (&keys)[kButtonCount]);  // A = Z, B = X, the arrows move
 void load_keys(const std::filesystem::path& dir, KeyBinding (&keys)[kButtonCount]);
 void save_keys(const std::filesystem::path& dir, const KeyBinding (&keys)[kButtonCount]);
+
+// Gamepad buttons of the GBA buttons a player may move, kept in input.ini (the file the game reads
+// its gamepad binds from) as SDL gamepad sources ("a", "leftshoulder", "lefttrigger+", ...). The
+// d-pad and the left stick always move. Both Options > Controls and the game menu change them.
+struct PadButton {
+    const char* id;      // input.ini key
+    const char* label;   // GBA button
+    const char* source;  // default SDL gamepad source
+};
+inline constexpr PadButton kPadButtons[] = {
+    {"a", "A", "a"},
+    {"b", "B", "b"},
+    {"l", "L", "leftshoulder"},
+    {"r", "R", "rightshoulder"},
+    {"start", "Start", "start"},
+    {"select", "Select", "back"},
+};
+inline constexpr int kPadButtonCount = static_cast<int>(sizeof(kPadButtons) / sizeof(kPadButtons[0]));
+// The gamepad source of button `b`: a [mapping.<guid>] section (one gamepad's own binds) wins over
+// [mapping]; the default when input.ini has neither.
+std::string load_pad_button(const std::filesystem::path& dir, int b);
+// Writes `source` for button `b` in [mapping] and in every [mapping.<guid>] that has the button.
+void save_pad_button(const std::filesystem::path& dir, int b, const std::string& source);
 
 // The newest saved online match in <dir>/netplay, or empty.
 std::filesystem::path newest_online_save(const std::filesystem::path& dir);

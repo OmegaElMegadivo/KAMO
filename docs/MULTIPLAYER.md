@@ -34,7 +34,7 @@ KAMO uses **input-based netcode** instead:
 - Only **button presses** travel over the network: a few bytes per player per frame.
 - The recompiled game and the runtime are deterministic, so identical input gives identical
   consoles on every PC. Each player sees and hears only their own console.
-- The image filter (Options > Display and sound) only changes the picture each PC shows, after
+- The image filter (Options > Picture) only changes the picture each PC shows, after
   its console drew the frame, so players can pick different ones.
 - Netplay refuses the interpreter fallback: every piece of game code a match reaches must have
   been recompiled. Code the recompiler missed is added to `recomp/game.toml`.
@@ -174,7 +174,7 @@ recomp-net 0.1.12 (`recomp/patches/recomp-net-0002-lan-room.patch`) and switches
 ## Player colours and names
 
 Each player picks a colour in **Options > Your Kirby**; in the match every PC draws that player's
-Kirby in it and shows the players' names above their Kirbys.
+Kirby in it and shows the players' names under their Kirbys.
 
 - The game draws cable port N's Kirby with OBJ palette bank N and tiles `64*N .. 64*N+63`. Before
   each presented frame, KAMO reads the local console's palette RAM and OAM, redraws banks 0-3

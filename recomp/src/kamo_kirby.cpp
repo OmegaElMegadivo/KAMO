@@ -90,7 +90,9 @@ void before_present(gbarecomp::GbaInstance& machine) {
         static const int kSize[3][4][2] = {{{8, 8}, {16, 16}, {32, 32}, {64, 64}},
                                            {{16, 8}, {32, 8}, {32, 16}, {64, 32}},
                                            {{8, 16}, {8, 32}, {16, 32}, {32, 64}}};
-        float left = 1e9f, right = -1e9f, top = 1e9f;
+        // The label hangs under the Kirby: its feet barely move, while the top of the sprite jumps
+        // when it inhales, puffs up or uses an ability.
+        float left = 1e9f, right = -1e9f, top = 1e9f, bottom = -1e9f;
         for (int i = 0; i < 128; ++i) {
             const std::uint16_t a0 = bus.read16(0x07000000u + i * 8);
             const std::uint16_t a1 = bus.read16(0x07000000u + i * 8 + 2);
@@ -103,13 +105,14 @@ void before_present(gbarecomp::GbaInstance& machine) {
             int x = a1 & 511, y = a0 & 255;
             if (x >= 256) x -= 512;
             if (y >= 160) y -= 256;
-            const int w = kSize[shape][(a1 >> 14) & 3][0];
+            const int w = kSize[shape][(a1 >> 14) & 3][0], h = kSize[shape][(a1 >> 14) & 3][1];
             left = std::min(left, float(x));
             right = std::max(right, float(x + w));
             top = std::min(top, float(y));
+            bottom = std::max(bottom, float(y + h));
         }
-        if (right > left && top < 160 && right > 0 && left < 240)
-            g_state.tags[port] = {true, (left + right) / 2, top};
+        if (right > left && top < 160 && bottom > 0 && right > 0 && left < 240)
+            g_state.tags[port] = {true, (left + right) / 2, bottom};
     }
 }
 
@@ -118,10 +121,10 @@ void draw_tags(gbarecomp::HostOverlay* ov) {
     const auto rect = ov->game_rect();
     if (rect.width <= 0 || rect.height <= 0) return;
     const float px = rect.height / 160.0f;  // one GBA pixel in drawable pixels
-    const float size = std::max(10.0f, 6.5f * px), pad = std::max(2.0f, 1.2f * px);
+    const float size = std::max(9.0f, 4.5f * px), pad = std::max(1.5f, 0.7f * px);
     const float h = size + pad * 2;
-    // Place every label above its Kirby, left to right; one that would cover a label already
-    // placed moves up a row, so Kirbys standing together keep readable names.
+    // Place every label under its Kirby, left to right; one that would cover a label already
+    // placed moves down a row, so Kirbys standing together keep readable names.
     struct Placed { int port; float x, y, w; };
     std::array<Placed, kKirbyPorts> placed{};
     int count = 0;
@@ -134,13 +137,13 @@ void draw_tags(gbarecomp::HostOverlay* ov) {
         const float w = ov->text_width(name, size, gbarecomp::OverlaySpace::Drawable) + pad * 2;
         const float cx = rect.x + tag.x * rect.width / 240.0f;
         const float x = std::clamp(cx - w / 2, float(rect.x) + 1, float(rect.x + rect.width) - w - 1);
-        float y = rect.y + tag.y * px - h - 2 * px;
+        float y = rect.y + tag.y * px + 1 * px;
         for (bool moved = true; moved;) {
             moved = false;
             for (int i = 0; i < count; ++i) {
                 const auto& o = placed[i];
                 if (x < o.x + o.w + 2 && o.x < x + w + 2 && y < o.y + h + 2 && o.y < y + h + 2) {
-                    y = o.y - h - 2;
+                    y = o.y + h + 2;
                     moved = true;
                 }
             }
@@ -151,7 +154,7 @@ void draw_tags(gbarecomp::HostOverlay* ov) {
         const int port = placed[i].port;
         const char* name = g_state.looks.names[port].c_str();
         const float w = placed[i].w, x = placed[i].x;
-        const float y = std::max(float(rect.y) + 1, placed[i].y);
+        const float y = std::clamp(placed[i].y, float(rect.y) + 1, float(rect.y + rect.height) - h - 1);
         std::uint32_t c = g_state.looks.colors[port];
         if (c == kOriginalColor) {
             static const std::uint32_t kPortColor[kKirbyPorts] = {0xFF8CC8, 0xFFE040, 0xFF4060, 0x70E050};

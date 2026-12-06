@@ -22,6 +22,7 @@
 #include <SDL_opengl.h>
 
 #include "imgui.h"
+#include "imgui_internal.h"  // ClearActiveID, ClosePopupToLevel: the gamepad keyboard
 #include "imgui_impl_opengl3.h"
 #include "imgui_impl_sdl2.h"
 #include "tinyfiledialogs.h"
@@ -38,6 +39,7 @@
 #include "kamo_kirby.h"
 #include "kamo_settings.h"
 #include "kamo_update.h"
+#include "kamo_widescreen.h"
 
 #define STB_IMAGE_STATIC
 #define STB_IMAGE_IMPLEMENTATION
@@ -296,6 +298,118 @@ bool back_button(const char* label, float width) {
     return pressed;
 }
 
+// ---- typing with a gamepad --------------------------------------------------------------
+// A gamepad cannot type, so a text field chosen with one (A on the field) opens an on-screen
+// keyboard instead: the d-pad or the left stick moves over the keys, A types, X deletes, Y adds a
+// space, LB switches capitals, Start is Done and B cancels. The keyboard and the mouse type in
+// the field as before. The keyboard is a modal popup drawn by the field itself, so it works in
+// popups too (a private room's password).
+bool g_pad_input = false;  // the last input came from a gamepad (not the keyboard or the mouse)
+
+struct PadKeyboard {
+    char* target = nullptr;  // the buffer of the field being typed into, while the keyboard is open
+    std::size_t size = 0;
+    bool password = false;
+    bool shift = false;
+    std::string text;        // what is typed so far; the field gets it on Done
+    int drawn_frame = -1;    // the last frame the field drew the keyboard
+} g_pad_keyboard;
+
+// The keyboard's keys and buttons. True when Done was chosen this frame.
+bool draw_pad_keyboard(const char* title) {
+    PadKeyboard& k = g_pad_keyboard;
+    bool done = false, cancel = false;
+    const auto type = [&](char c) {
+        if (k.text.size() + 1 < k.size) k.text.push_back(c);
+    };
+    const auto erase = [&] { if (!k.text.empty()) k.text.pop_back(); };
+    if (title && title[0]) ImGui::TextUnformatted(title);
+    {   // the text so far, with a caret
+        const std::string shown = (k.password ? std::string(k.text.size(), '*') : k.text) + "_";
+        ImGui::PushStyleColor(ImGuiCol_FrameBg, kSoft);
+        ImGui::BeginChild("##typed", ImVec2(11 * 50.0f, ImGui::GetFrameHeight() + 8), ImGuiChildFlags_FrameStyle);
+        ImGui::TextUnformatted(shown.c_str());
+        ImGui::EndChild();
+        ImGui::PopStyleColor();
+    }
+    static const char* const kRows[] = {"1234567890", "qwertyuiop", "asdfghjkl-", "zxcvbnm._@", ":/!?#&+'()"};
+    const ImVec2 key(46, 40);
+    for (int r = 0; r < int(std::size(kRows)); ++r) {
+        for (int i = 0; kRows[r][i]; ++i) {
+            char c = kRows[r][i];
+            if (k.shift && c >= 'a' && c <= 'z') c = static_cast<char>(c - 'a' + 'A');
+            const char label[2] = {c, 0};
+            if (i) ImGui::SameLine();
+            ImGui::PushID(r * 16 + i);
+            if (r == 0 && i == 0 && ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
+            if (ImGui::Button(label, key)) type(c);
+            ImGui::PopID();
+        }
+    }
+    ImGui::Spacing();
+    if (soft_button(k.shift ? T("abc", "abc") : T("ABC", "ABC"), 90)) k.shift = !k.shift;
+    ImGui::SameLine();
+    if (soft_button(T("Espacio", "Space"), 140)) type(' ');
+    ImGui::SameLine();
+    if (soft_button(T("Borrar", "Delete"), 100)) erase();
+    ImGui::SameLine();
+    if (ImGui::Button(T("Listo", "Done"), ImVec2(100, 0))) done = true;
+    ImGui::SameLine();
+    if (soft_button(T("Cancelar", "Cancel"), 100)) cancel = true;
+    ImGui::TextDisabled("%s", T("A: escribir   X: borrar   Y: espacio   LB: mayúsculas   Start: listo   B: cancelar",
+                                "A: type   X: delete   Y: space   LB: capitals   Start: done   B: cancel"));
+    // Gamepad shortcuts (not repeated while held, except delete).
+    if (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceLeft, true)) erase();
+    if (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceUp, false)) type(' ');
+    if (ImGui::IsKeyPressed(ImGuiKey_GamepadL1, false)) k.shift = !k.shift;
+    if (ImGui::IsKeyPressed(ImGuiKey_GamepadStart, false)) done = true;
+    if (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false)) cancel = true;
+    if (done) std::snprintf(k.target, k.size, "%s", k.text.c_str());
+    if (done || cancel) {
+        k.target = nullptr;
+        ImGui::CloseCurrentPopup();
+    }
+    return done;
+}
+
+// ImGui::InputText(WithHint) that a gamepad can type into (see above). Returns what InputText
+// returns, and true when the on-screen keyboard's Done set a new text.
+bool text_field(const char* id, const char* hint, char* buf, std::size_t size, ImGuiInputTextFlags flags = 0,
+                const char* title = nullptr) {
+    bool result = hint ? ImGui::InputTextWithHint(id, hint, buf, size, flags) : ImGui::InputText(id, buf, size, flags);
+    ImGui::PushID(id);
+    if (ImGui::IsItemActivated() && g_pad_input) {
+        ImGui::ClearActiveID();  // no text cursor in the field: the keyboard types
+        PadKeyboard& k = g_pad_keyboard;
+        k.target = buf;
+        k.size = size;
+        k.password = (flags & ImGuiInputTextFlags_Password) != 0;
+        k.shift = false;
+        k.text = buf;
+        ImGui::OpenPopup("##pad-keyboard");
+    }
+    if (g_pad_keyboard.target == buf) {
+        g_pad_keyboard.drawn_frame = ImGui::GetFrameCount();
+        ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+        if (ImGui::BeginPopupModal("##pad-keyboard", nullptr,
+                                   ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoTitleBar)) {
+            if (draw_pad_keyboard(title ? title : hint)) result = true;
+            ImGui::EndPopup();
+        }
+    }
+    ImGui::PopID();
+    return result;
+}
+
+// Before each frame: a keyboard whose field is gone (its screen changed under it) is closed, so an
+// unseen modal never blocks the menu.
+void drop_lost_pad_keyboard() {
+    PadKeyboard& k = g_pad_keyboard;
+    if (!k.target || k.drawn_frame >= ImGui::GetFrameCount() - 1) return;
+    k.target = nullptr;
+    ImGui::ClosePopupToLevel(0, true);
+}
+
 // A gold pixel edge with a plum drop shadow around the panel (child window) just ended.
 void panel_border() {
     if (!g_plate) return;
@@ -304,6 +418,17 @@ void panel_border() {
     dl->AddRectFilled(ImVec2(a.x - 1, a.y + 3), ImVec2(b.x + 5, b.y + 6), hex(0x150c26, 200), 8);
     dl->AddRect(ImVec2(a.x - 3, a.y - 3), ImVec2(b.x + 3, b.y + 3), hex(0xffe36d), 8, 0, 2);
     dl->AddRect(ImVec2(a.x - 5, a.y - 5), ImVec2(b.x + 5, b.y + 5), hex(0x50266d), 9, 0, 2);
+}
+
+// The explanation of the control just drawn, shown while it is hovered or selected with a
+// gamepad, so the screens stay short.
+void hint(const char* text) {
+    if (!ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) return;
+    ImGui::BeginTooltip();
+    ImGui::PushTextWrapPos(ImGui::GetFontSize() * 26);
+    ImGui::TextUnformatted(text);
+    ImGui::PopTextWrapPos();
+    ImGui::EndTooltip();
 }
 
 void centered_text(const char* text, ImVec4 color = kInk, float wrap = 620) {
@@ -408,6 +533,9 @@ struct Front {
     bool start_game = false;
     bool quit = false;
     int capture_key = -1;       // index into keys while waiting for a key press
+    int capture_pad = -1;       // index into kPadButtons while waiting for a gamepad button
+    bool pad_release_wait = false;  // a gamepad button was just taken: no navigation until released
+    std::string pad[kPadButtonCount];  // gamepad source of each kPadButtons entry (input.ini)
 
     // online
     const RecompLauncherCNetplayCallbacks* np = nullptr;
@@ -1322,7 +1450,7 @@ void screen_online(Front& f) {
         ImGui::TextUnformatted(T("Jugando como", "Playing as"));
         ImGui::SameLine();
         ImGui::SetNextItemWidth(260);
-        if (ImGui::InputTextWithHint("##name", T("Tu nombre", "Your name"), f.name, sizeof(f.name))) {
+        if (text_field("##name", T("Tu nombre", "Your name"), f.name, sizeof(f.name))) {
             f.settings.name = f.name;
             save_settings(f.dir, f.settings);
         }
@@ -1412,7 +1540,8 @@ void screen_online(Front& f) {
                     ImGui::TextUnformatted(T("Esta sala es privada. Escribe la contraseña:",
                                              "This room is private. Type its password:"));
                     ImGui::SetNextItemWidth(320);
-                    ImGui::InputText("##pw", f.join_password, sizeof(f.join_password), ImGuiInputTextFlags_Password);
+                    text_field("##pw", nullptr, f.join_password, sizeof(f.join_password), ImGuiInputTextFlags_Password,
+                               T("Contraseña de la sala", "Room password"));
                     if (button(T("Entrar", "Join"), 150)) {
                         char bind[64];
                         std::snprintf(bind, sizeof(bind), "0.0.0.0:%d", free_udp_port(7778));
@@ -1449,10 +1578,11 @@ void screen_online(Front& f) {
         ImGui::TextUnformatted(T("Entrar por dirección:", "Join by address:"));
         ImGui::SameLine();
         ImGui::SetNextItemWidth(210);
-        ImGui::InputTextWithHint("##address", "192.168.1.20:7777", f.lan_host, sizeof(f.lan_host));
+        text_field("##address", "192.168.1.20:7777", f.lan_host, sizeof(f.lan_host), 0,
+                   T("Dirección de la sala (IP:puerto)", "Room address (IP:port)"));
         ImGui::SameLine();
         ImGui::SetNextItemWidth(170);
-        ImGui::InputTextWithHint("##lanpw", T("Contraseña, si tiene", "Password, if any"), f.lan_password,
+        text_field("##lanpw", T("Contraseña, si tiene", "Password, if any"), f.lan_password,
                                  sizeof(f.lan_password), ImGuiInputTextFlags_Password);
         ImGui::SameLine();
         if (button(T("Unirme", "Join"), 130, named && f.lan_host[0])) join_by_address(f);
@@ -1470,7 +1600,7 @@ void screen_create(Front& f) {
     ImGui::BeginChild("form", ImVec2(560, 0), ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysUseWindowPadding);
     ImGui::TextUnformatted(T("Nombre de la sala", "Room name"));
     ImGui::SetNextItemWidth(-1);
-    ImGui::InputText("##room", f.room_name, sizeof(f.room_name));
+    text_field("##room", nullptr, f.room_name, sizeof(f.room_name), 0, T("Nombre de la sala", "Room name"));
     ImGui::Spacing();
     ImGui::TextUnformatted(T("Jugadores", "Players"));
     // A LAN room offers the seats of the backend's LAN room.
@@ -1486,7 +1616,7 @@ void screen_create(Front& f) {
     ImGui::Checkbox(T("Sala privada (con contraseña)", "Private room (with a password)"), &f.room_private);
     if (f.room_private) {
         ImGui::SetNextItemWidth(-1);
-        ImGui::InputTextWithHint("##pw", T("Contraseña", "Password"), f.password, sizeof(f.password));
+        text_field("##pw", T("Contraseña", "Password"), f.password, sizeof(f.password));
     } else {
         ImGui::TextDisabled("%s", T("Cualquiera podrá verla en la lista y entrar.", "Anyone can see it in the list and join."));
     }
@@ -1681,9 +1811,9 @@ void draw_chat(Front& f, const std::string& host_name, float height) {
 
     const float send_w = 90;
     ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - send_w - ImGui::GetStyle().ItemSpacing.x);
-    bool send = ImGui::InputTextWithHint("##chat", T("Escribe un mensaje...", "Type a message..."), f.chat_line,
+    bool send = text_field("##chat", T("Escribe un mensaje...", "Type a message..."), f.chat_line,
                                          sizeof(f.chat_line), ImGuiInputTextFlags_EnterReturnsTrue);
-    if (send) ImGui::SetKeyboardFocusHere(-1);  // keep typing after Enter
+    if (send && !g_pad_input) ImGui::SetKeyboardFocusHere(-1);  // keep typing after Enter
     ImGui::SameLine();
     send |= button(T("Enviar", "Send"), send_w, f.chat_line[0] != 0);
     if (send && f.chat_line[0]) {
@@ -1748,8 +1878,8 @@ std::string connection_status(Front& f, bool& problem) {
             if (ice.peer[i].state == RNET_ICE_STATE_FAILED) ++failed;
         problem = failed > 0;
         if (ice.completed == ice.peer_count)
-            std::snprintf(buf, sizeof(buf), T("llevas la partida: conectado con los %d jugadores.",
-                                              "you carry the match: connected to all %d players."), ice.peer_count);
+            std::snprintf(buf, sizeof(buf), T("lista, %d jugadores conectados.",
+                                              "ready, %d players connected."), ice.peer_count);
         else
             std::snprintf(buf, sizeof(buf),
                           failed ? T("conectado con %d de %d jugadores; reintentando con los demás...",
@@ -1761,7 +1891,7 @@ std::string connection_status(Front& f, bool& problem) {
     }
     if (rnet_lobby_host_ice_status(&ice) && ice.role == 2) {
         if (ice.peer_count > 0 && ice.peer[0].state == RNET_ICE_STATE_COMPLETED)
-            return T("conectado con el anfitrión.", "connected to the host.");
+            return T("lista.", "ready.");
         if (!std::strcmp(ice.last_report, "fail")) {
             problem = true;
             return T("no se pudo conectar con el anfitrión; reintentando... (algunas redes móviles o de "
@@ -1779,8 +1909,7 @@ std::string connection_status(Front& f, bool& problem) {
             if (!std::strcmp(m.path, "direct") && m.path_fresh) ++proven;
         }
         if (!st.port.done) {
-            std::snprintf(buf, sizeof(buf), T("abriendo tu puerto UDP %u...", "opening your UDP port %u..."),
-                          unsigned(st.port.local_port));
+            std::snprintf(buf, sizeof(buf), "%s", T("preparando...", "getting ready..."));
         } else if (!st.port.endpoint[0]) {
             problem = true;
             std::snprintf(buf, sizeof(buf),
@@ -1792,14 +1921,12 @@ std::string connection_status(Front& f, bool& problem) {
         } else {
             problem = guests > 0 && proven < guests;
             std::snprintf(buf, sizeof(buf),
-                          T("llevas la partida en el puerto UDP %u (%s). Te alcanzan %d de %d jugadores.",
-                            "you carry the match on UDP port %u (%s). %d of %d players reach you."),
-                          unsigned(st.port.local_port), st.port.how[0] ? st.port.how : "?", proven, guests);
+                          T("%d de %d jugadores conectados.", "%d of %d players connected."), proven, guests);
         }
         return buf;
     }
     if (rnet_lobby_host_relay_status(&st) && st.role == 2) {
-        if (!std::strcmp(st.last_report, "direct")) return T("llegas al anfitrión.", "you reach the host.");
+        if (!std::strcmp(st.last_report, "direct")) return T("lista.", "ready.");
         if (!std::strcmp(st.last_report, "fail")) {
             problem = true;
             return T("no llegas al anfitrión. El anfitrión debe activar UPnP o abrir su puerto UDP.",
@@ -2052,20 +2179,18 @@ void screen_room(Front& f) {
         const std::string status = lan_room ? lan_connection_status(f, host) : connection_status(f, problem);
         if (!status.empty()) {
             if (!lan_room && f.relay_seen != status) { f.relay_seen = status; online_log("connection: %s", status.c_str()); }
+            // A LAN host shares only its address here; how others reach it is in the tooltip.
+            const std::string shown = lan_room && host
+                ? std::string(T("Tu dirección: ", "Your address: ")) + f.lan_endpoint
+                : std::string(T("Conexión: ", "Connection: ")) + status;
             ImGui::PushTextWrapPos(0);
             ImGui::PushStyleColor(ImGuiCol_Text, problem ? kBad : kSoftInk);
-            ImGui::TextUnformatted((std::string(T("Conexión: ", "Connection: ")) + status).c_str());
+            ImGui::TextUnformatted(shown.c_str());
             ImGui::PopStyleColor();
             ImGui::PopTextWrapPos();
+            if (lan_room && host) hint(status.c_str());
         }
     }
-    // Where this match's progress goes (Options > Online). Each match starts from every player's
-    // single-player save, so with the copy on the next match goes on from this one.
-    ImGui::TextDisabled("%s", f.settings.copy_online_progress
-        ? T("Lo que avances se guarda también en tu partida de un jugador (Opciones > Online).",
-            "Your progress is also saved to your single-player game (Options > Online).")
-        : T("Lo que avances aquí no pasa a tu partida de un jugador (Opciones > Online).",
-            "Your progress here does not go to your single-player game (Options > Online)."));
     ImGui::Spacing();
 
     // In a LAN room the launch gate above carries "I'm ready" (and keeps it across changes).
@@ -2100,25 +2225,10 @@ void screen_room(Front& f) {
         ImGui::AlignTextToFramePadding();
         ImGui::TextDisabled("%s", T("El anfitrión empieza la partida.", "The host starts the match."));
     }
-    if (host && count >= 2) {
-        char line[160];
-        if (f.settings.input_delay > 0)
-            std::snprintf(line, sizeof(line), T("Retraso de entrada: %d fotogramas (fijo en Opciones).",
-                                                "Input delay: %d frames (fixed in Options)."), f.settings.input_delay);
-        else
-            std::snprintf(line, sizeof(line), T("Retraso de entrada: empieza en %d fotogramas y se ajusta solo.",
-                                                "Input delay: starts at %d frames and adjusts by itself."),
-                          start_delay(rtts).frames);
-        centered_text(line, kSoftInk);
-    }
     if (host && !(count >= 2 && np->all_ready(np->ctx)))
-        centered_text(T("La partida empieza cuando todos (2 o más) estén listos.",
-                        "The match can start once everyone (2 or more) is ready."), kSoftInk);
+        centered_text(T("Empieza cuando todos estén listos.", "Starts once everyone is ready."), kSoftInk);
     else if (host && count >= 2 && !lan_room && !local_peer_test() && !links_ready(count))
-        centered_text(T("Tu PC lleva la partida: espera a que todos estén conectados (línea Conexión). "
-                        "No hace falta abrir puertos. Si alguien no conecta, deja que otro jugador sea el anfitrión.",
-                        "Your PC carries the match: wait until everyone is connected (Connection line). "
-                        "No port needs opening. If someone cannot connect, let another player host."), kBad);
+        centered_text(T("Esperando a que todos se conecten...", "Waiting for everyone to connect..."), kSoftInk);
     draw_message(f);
     ImGui::SetCursorPos(ImVec2(28, ImGui::GetWindowHeight() - 62));
     if (back_button(T("Salir de la sala", "Leave room"), 200)) {
@@ -2148,53 +2258,103 @@ const ImageFilter& image_filter(const std::string& id) {
     return kImageFilters[0];
 }
 
+// Gamepad buttons and triggers a GBA button may use, as input.ini writes them, and their names.
+struct PadChoice { const char* source; const char* label; };
+const PadChoice kPadChoices[] = {
+    {"a", "A / Cross"},         {"b", "B / Circle"},     {"x", "X / Square"},     {"y", "Y / Triangle"},
+    {"leftshoulder", "LB / L1"}, {"rightshoulder", "RB / R1"}, {"lefttrigger+", "LT / L2"},
+    {"righttrigger+", "RT / R2"}, {"start", "Start"},     {"back", "Back / Select"},
+};
+
+std::string pad_label(const std::string& source) {
+    for (const auto& c : kPadChoices)
+        if (source == c.source) return c.label;
+    return source;  // a paddle or another button SDL names
+}
+
+void load_pad_buttons(Front& f) {
+    for (int b = 0; b < kPadButtonCount; ++b) f.pad[b] = load_pad_button(f.dir, b);
+}
+
+// Any button of any open gamepad is held.
+bool any_pad_button_held() {
+    for (int i = 0; i < SDL_NumJoysticks(); ++i) {
+        if (!SDL_IsGameController(i)) continue;
+        SDL_GameController* pad = SDL_GameControllerFromInstanceID(SDL_JoystickGetDeviceInstanceID(i));
+        if (!pad) continue;
+        for (int b = 0; b < SDL_CONTROLLER_BUTTON_MAX; ++b)
+            if (SDL_GameControllerGetButton(pad, SDL_GameControllerButton(b))) return true;
+        if (SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_TRIGGERLEFT) > 16000 ||
+            SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_TRIGGERRIGHT) > 16000)
+            return true;
+    }
+    return false;
+}
+
+// Options > Controls waits for a gamepad button (f.capture_pad): the next button or trigger pressed
+// becomes that GBA button. The d-pad and the sticks only move (and a stick click opens the game
+// menu), so they are not taken; Guide, Esc or a click cancel. True when the event was used up.
+bool capture_pad_button(Front& f, const SDL_Event& e) {
+    std::string source;
+    if (e.type == SDL_CONTROLLERBUTTONDOWN) {
+        switch (e.cbutton.button) {
+        case SDL_CONTROLLER_BUTTON_GUIDE:
+            f.capture_pad = -1;
+            f.pad_release_wait = true;
+            return true;
+        case SDL_CONTROLLER_BUTTON_DPAD_UP: case SDL_CONTROLLER_BUTTON_DPAD_DOWN:
+        case SDL_CONTROLLER_BUTTON_DPAD_LEFT: case SDL_CONTROLLER_BUTTON_DPAD_RIGHT:
+        case SDL_CONTROLLER_BUTTON_LEFTSTICK: case SDL_CONTROLLER_BUTTON_RIGHTSTICK:
+            return true;
+        default:
+            if (const char* name = SDL_GameControllerGetStringForButton(SDL_GameControllerButton(e.cbutton.button)))
+                source = name;
+        }
+    } else if (e.type == SDL_CONTROLLERAXISMOTION && e.caxis.value > 16000 &&
+               (e.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT || e.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT)) {
+        source = std::string(SDL_GameControllerGetStringForAxis(SDL_GameControllerAxis(e.caxis.axis))) + "+";
+    } else if (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_ESCAPE) {
+        f.capture_pad = -1;
+        return true;
+    } else if (e.type == SDL_MOUSEBUTTONDOWN) {
+        f.capture_pad = -1;
+        return false;
+    } else {
+        return e.type == SDL_CONTROLLERAXISMOTION;  // sticks moving while waiting: ignored
+    }
+    if (source.empty()) return true;
+    save_pad_button(f.dir, f.capture_pad, source);
+    f.pad[f.capture_pad] = source;
+    f.capture_pad = -1;
+    f.pad_release_wait = true;  // the same press must not also click the row again
+    return true;
+}
+
 void screen_options(Front& f) {
     heading(T("Opciones", "Options"));
     bool changed = false;
     ImGui::BeginChild("opts", ImVec2(0, ImGui::GetContentRegionAvail().y - 70), ImGuiChildFlags_AlwaysUseWindowPadding);
     if (ImGui::BeginTabBar("tabs")) {
-        if (ImGui::BeginTabItem(T("Pantalla y sonido", "Display and sound"))) {
+        // The same three groups as the in-game menu (F1 / R3): Display, Picture, Sound.
+        if (ImGui::BeginTabItem(T("Pantalla", "Display"))) {
             focus_on_enter(f);  // opened with a gamepad: the selected tab takes the focus
             ImGui::Spacing();
             ImGui::SetNextItemWidth(320);
             changed |= ImGui::SliderInt(T("Tamaño de la ventana", "Window size"), &f.settings.scale, 1, 6, "x%d");
-            changed |= ImGui::Checkbox(T("Pantalla completa", "Full screen"), &f.settings.fullscreen);
-            changed |= ImGui::Checkbox(T("Estirar para llenar la pantalla (16:9)", "Stretch to fill the screen (16:9)"),
-                                       &f.settings.stretch);
-            ImGui::PushTextWrapPos(0);
-            ImGui::TextDisabled("%s", T("El juego es 3:2: en una pantalla 16:9 quedan franjas a los lados. Estirada, la "
-                                        "imagen las cubre, pero se ve más ancha y no muestra más del nivel. En ventana, "
-                                        "arrastra sus bordes para darle cualquier forma.",
-                                        "The game is 3:2, so a 16:9 screen shows bars at the sides. Stretched, the "
-                                        "picture covers them, but it looks wider and shows no more of the level. In a "
-                                        "window, drag its edges to any shape."));
-            ImGui::PopTextWrapPos();
-            ImGui::SetNextItemWidth(320);
-            changed |= ImGui::SliderInt(T("Volumen", "Volume"), &f.settings.volume, 0, 100, "%d%%");
-            const ImageFilter* offered[std::size(kImageFilters)];
-            const char* names[std::size(kImageFilters)];
-            int count = 0, current = 0;
-            for (const auto& filter : kImageFilters) {
-                if (filter.hqx && !f.hqx) continue;
-                if (f.settings.filter == filter.id) current = count;
-                names[count] = T(filter.es, filter.en);
-                offered[count++] = &filter;
+            {
+                const char* modes[] = {T("En ventana", "Windowed"), T("Sin bordes", "Borderless"),
+                                       T("Exclusiva", "Exclusive")};
+                ImGui::SetNextItemWidth(320);
+                changed |= ImGui::Combo(T("Pantalla completa", "Full screen"), &f.settings.fullscreen, modes,
+                                        int(std::size(modes)));
+                hint(T("Sin bordes cambia rápido de ventana. Exclusiva puede ir algo más fluida.",
+                       "Borderless switches windows quickly. Exclusive can run a little smoother."));
             }
-            ImGui::SetNextItemWidth(320);
-            if (ImGui::Combo(T("Filtro de imagen", "Image filter"), &current, names, count)) {
-                f.settings.filter = offered[current]->id;
-                changed = true;
-            }
-            if (f.hqx)
-                ImGui::TextWrapped("%s", T("HQ2x-HQ4x redondean los bordes del pixel art y usan más CPU. Online, si el "
-                                           "juego le va lento a un jugador, la partida va más lenta para todos: con 3 o 4 "
-                                           "jugadores, Suave o HQ2x pesan menos.",
-                                           "HQ2x-HQ4x round off the edges of the pixel art and use more CPU. Online, if "
-                                           "the game runs slowly for one player, the match slows down for everyone: with "
-                                           "3 or 4 players, Smooth or HQ2x is lighter."));
-            else
-                ImGui::TextDisabled(T("HQ2x-HQ4x necesitan %s junto a KAMO.exe.", "HQ2x-HQ4x need %s next to KAMO.exe."),
-                                    GBARECOMP_HQ2X_MODULE_NAME);
+            changed |= ImGui::Checkbox(T("Mostrar FPS", "Show FPS"), &f.settings.show_fps);
+            hint(T("Los fotogramas por segundo, en una esquina (online, también la conexión).",
+                   "Frames per second, in a corner (online, the connection too)."));
+            ImGui::Spacing();
+            ImGui::SeparatorText(T("Avanzado", "Advanced"));
             {   // The graphics device (kamo_gpu.h). "Integrated" is a Windows preference.
                 struct Gpu { const char* id; const char* es; const char* en; };
                 static const Gpu kGpus[] = {
@@ -2210,41 +2370,106 @@ void screen_options(Front& f) {
                     gpu_names[i] = T(kGpus[i].es, kGpus[i].en);
                     if (f.settings.gpu == kGpus[i].id) gpu = i;
                 }
-                ImGui::Spacing();
                 ImGui::SetNextItemWidth(320);
                 if (ImGui::Combo(T("Tarjeta gráfica", "Graphics card"), &gpu, gpu_names, int(std::size(kGpus)))) {
                     f.settings.gpu = kGpus[gpu].id;
                     apply_gpu_choice(f.settings.gpu, true);
                     changed = true;
                 }
-                static const std::string adapter = graphics_adapter_name();  // as this KAMO started
-                ImGui::PushTextWrapPos(0);
-                if (!adapter.empty())
-                    ImGui::TextDisabled(T("Ahora: %s. Un cambio se aplica al abrir KAMO de nuevo.",
-                                          "Now: %s. A change applies the next time KAMO starts."), adapter.c_str());
-                else
-                    ImGui::TextDisabled("%s", T("Un cambio se aplica al abrir KAMO de nuevo.",
-                                                "A change applies the next time KAMO starts."));
-                ImGui::TextDisabled("%s", T("El procesador dibuja el juego; la tarjeta solo lo amplía a la ventana. Si el "
-                                            "juego no llega a 60 FPS (tecla F), prueba otra opción aquí y el filtro "
-                                            "\"Píxeles nítidos\".",
-                                            "The processor draws the game; the card only scales it to the window. If "
-                                            "the game stays under 60 FPS (F key), try another choice here and the "
-                                            "\"Sharp pixels\" filter."));
-                ImGui::PopTextWrapPos();
+                hint(T("Se aplica al abrir KAMO de nuevo. Si el juego no llega a 60 FPS, prueba otra opción.",
+                       "Applies the next time KAMO starts. If the game stays under 60 FPS, try another choice."));
             }
+            ImGui::EndTabItem();
+        }
+        if (ImGui::BeginTabItem(T("Imagen", "Picture"))) {
+            focus_on_enter(f);
+            ImGui::Spacing();
+            {
+                // One choice for how the picture fills the screen (the same row as the in-game menu's).
+                const char* views[] = {
+                    T("Original", "Original"),
+                    T("Estirada", "Stretched"),
+                    T("Panorámica cerca", "Widescreen: near"),
+                    T("Panorámica media", "Widescreen: medium"),
+                    T("Panorámica lejos", "Widescreen: far"),
+                    T("Panorámica muy lejos", "Widescreen: farthest"),
+                };
+                static_assert(std::size(views) == 2 + std::size(kWidescreenDistances));
+                int view = f.settings.widescreen
+                               ? 2 + std::clamp(f.settings.widescreen_distance, 0, int(std::size(kWidescreenDistances)) - 1)
+                               : f.settings.stretch ? 1 : 0;
+                ImGui::SetNextItemWidth(320);
+                if (ImGui::Combo(T("Imagen", "Picture"), &view, views, int(std::size(views)))) {
+                    f.settings.stretch = view == 1;
+                    f.settings.widescreen = view >= 2;
+                    if (view >= 2) f.settings.widescreen_distance = view - 2;
+                    changed = true;
+                }
+                hint(T("Original deja franjas a los lados. Estirada las cubre ensanchando la imagen. "
+                       "Panorámica (beta) muestra más de cada sala; más lejos se ve más, con píxeles más "
+                       "pequeños. Online siempre se juega en Original o Estirada.",
+                       "Original keeps the bars at the sides. Stretched covers them with a wider picture. "
+                       "Widescreen (beta) shows more of each room; farther shows more, with smaller pixels. "
+                       "Online always plays Original or Stretched."));
+            }
+            const ImageFilter* offered[std::size(kImageFilters)];
+            const char* names[std::size(kImageFilters)];
+            int count = 0, current = 0;
+            for (const auto& filter : kImageFilters) {
+                if (filter.hqx && !f.hqx) continue;
+                if (f.settings.filter == filter.id) current = count;
+                names[count] = T(filter.es, filter.en);
+                offered[count++] = &filter;
+            }
+            ImGui::SetNextItemWidth(320);
+            if (ImGui::Combo(T("Filtro de imagen", "Image filter"), &current, names, count)) {
+                f.settings.filter = offered[current]->id;
+                changed = true;
+            }
+            hint(T("HQ2x-HQ4x suavizan los bordes del pixel art y usan más CPU.",
+                   "HQ2x-HQ4x smooth the edges of the pixel art and use more CPU."));
+            {
+                const char* colors[] = {T("Vivos", "Vivid"), T("Game Boy Advance", "Game Boy Advance"),
+                                        T("GBA SP (luz frontal)", "GBA SP (front light)"),
+                                        T("GBA SP (retroiluminada)", "GBA SP (backlight)")};
+                ImGui::SetNextItemWidth(320);
+                changed |= ImGui::Combo(T("Colores de pantalla", "Screen colors"), &f.settings.colors, colors,
+                                        int(std::size(colors)));
+                hint(T("Vivos muestra los colores del juego tal cual. Los demás imitan la pantalla de una "
+                       "consola real.",
+                       "Vivid shows the game's colors as they are. The others imitate a real console's screen."));
+                const char* lines[] = {T("No", "Off"), T("Suaves", "Light"), T("Medias", "Medium"),
+                                       T("Fuertes", "Strong")};
+                ImGui::SetNextItemWidth(320);
+                changed |= ImGui::Combo(T("Líneas de escaneo", "Scanlines"), &f.settings.scanlines, lines,
+                                        int(std::size(lines)));
+                hint(T("Líneas oscuras finas sobre la imagen, como en una pantalla antigua. Se ven desde el "
+                       "doble del tamaño del juego.",
+                       "Thin dark lines across the picture, like an old screen. They show from 2x the game's "
+                       "size."));
+            }
+            ImGui::EndTabItem();
+        }
+        if (ImGui::BeginTabItem(T("Sonido", "Sound"))) {
+            focus_on_enter(f);
+            ImGui::Spacing();
+            ImGui::SetNextItemWidth(320);
+            changed |= ImGui::SliderInt(T("Volumen", "Volume"), &f.settings.volume, 0, 100, "%d%%");
+            hint(T("A 0 no suena nada.", "At 0 there is no sound."));
+            changed |= ImGui::Checkbox(T("Sonido mejorado", "Enhanced audio"), &f.settings.enhanced_audio);
+            hint(T("Mezcla de alta precisión, sin el siseo de 8 bits.", "High-precision mix, without the 8-bit hiss."));
             ImGui::EndTabItem();
         }
         if (ImGui::BeginTabItem(T("Controles", "Controls"))) {
             focus_on_enter(f);  // opened with a gamepad: the selected tab takes the focus
             ImGui::Spacing();
-            ImGui::TextDisabled("%s", T("Teclado. Los mandos funcionan solos (cruceta o stick izquierdo); sus botones "
-                                        "se cambian en el menú del juego (F1 > Mando).",
-                                        "Keyboard. Gamepads work on their own (d-pad or left stick); their buttons "
-                                        "change in the game menu (F1 > Gamepad)."));
-            if (ImGui::BeginTable("keys", 2, ImGuiTableFlags_RowBg)) {
-                ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, 120);
-                ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthStretch);
+            ImGui::TextDisabled("%s", T("Elige un botón y pulsa la tecla o el botón nuevo.",
+                                        "Choose a button, then press the new key or button."));
+            if (ImGui::BeginTable("keys", 3, ImGuiTableFlags_RowBg)) {
+                ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, 100);
+                ImGui::TableSetupColumn(T("Teclado", "Keyboard"), ImGuiTableColumnFlags_WidthStretch);
+                ImGui::TableSetupColumn(T("Mando", "Gamepad"), ImGuiTableColumnFlags_WidthStretch);
+                ImGui::TableHeadersRow();
                 for (int i = 0; i < kButtonCount; ++i) {
                     ImGui::PushID(i);
                     ImGui::TableNextRow();
@@ -2253,10 +2478,32 @@ void screen_options(Front& f) {
                     ImGui::TextUnformatted(f.keys[i].label);
                     ImGui::TableNextColumn();
                     const std::string label = f.capture_key == i ? T("Pulsa una tecla...", "Press a key...") : f.keys[i].key;
-                    if (soft_button(label.c_str(), 240)) f.capture_key = i;
+                    if (soft_button(label.c_str(), 220)) { f.capture_key = i; f.capture_pad = -1; }
+                    ImGui::TableNextColumn();
+                    // kPadButtons are the first rows of the keyboard's (A, B, L, R, Start, Select).
+                    if (i < kPadButtonCount && std::strcmp(kPadButtons[i].id, f.keys[i].id) == 0) {
+                        const std::string pad = f.capture_pad == i ? T("Pulsa un botón del mando...", "Press a gamepad button...")
+                                                                   : pad_label(f.pad[i]);
+                        ImGui::PushID("pad");
+                        if (soft_button(pad.c_str(), 220) && !f.pad_release_wait) { f.capture_pad = i; f.capture_key = -1; }
+                        ImGui::PopID();
+                    } else {
+                        ImGui::AlignTextToFramePadding();
+                        ImGui::TextDisabled("%s", T("Cruceta / stick izquierdo", "D-pad / left stick"));
+                    }
                     ImGui::PopID();
                 }
                 ImGui::EndTable();
+            }
+            ImGui::Spacing();
+            if (soft_button(T("Controles por defecto", "Default controls"), 260)) {
+                KeyBinding defaults[kButtonCount];
+                default_keys(defaults);
+                for (int i = 0; i < kButtonCount; ++i) f.keys[i].key = defaults[i].key;
+                save_keys(f.dir, f.keys);
+                for (int b = 0; b < kPadButtonCount; ++b) save_pad_button(f.dir, b, kPadButtons[b].source);
+                load_pad_buttons(f);
+                f.capture_key = f.capture_pad = -1;
             }
             ImGui::EndTabItem();
         }
@@ -2288,55 +2535,35 @@ void screen_options(Front& f) {
                 ImGui::EndTable();
             }
             ImGui::Spacing();
-            ImGui::TextWrapped("%s", T("Online: el menú no pausa, la partida sigue. \"Guardar y salir\" o cerrar la ventana guarda "
-                                       "la partida online y vuelve al menú; la próxima partida sigue desde ahí.",
-                                       "Online: the menu does not pause, the match keeps running. \"Save and leave\" or closing the "
-                                       "window saves the online match and returns to the menu; the next match goes on from there."));
+            ImGui::TextDisabled("%s", T("Online, el menú no pausa la partida.", "Online, the menu does not pause the match."));
             ImGui::EndTabItem();
         }
         if (ImGui::BeginTabItem("Online")) {
             focus_on_enter(f);  // opened with a gamepad: the selected tab takes the focus
             ImGui::Spacing();
-            ImGui::TextWrapped("%s", T("Retraso de entrada: cuántos fotogramas esperan los botones para que todos "
-                                       "vean lo mismo. Automático (recomendado) empieza según el ping y se ajusta solo "
-                                       "durante la partida. Un número fijo desactiva ese ajuste: menos = responde antes, "
-                                       "más = menos tirones. Lo decide el anfitrión.",
-                                       "Input delay: how many frames button presses wait so everyone sees the same "
-                                       "game. Automatic (recommended) starts from the ping and adjusts by itself while "
-                                       "playing. A fixed number turns that off: lower responds sooner, higher stutters "
-                                       "less. The host decides."));
-            ImGui::TextDisabled("%s", T("Mientras juegas online, F muestra la conexión: ping, retraso y rollback.",
-                                        "While playing online, F shows the connection: ping, delay and rollback."));
             const char* items[] = {"Auto", "2", "3", "4", "5", "6", "7", "8"};
             int index = f.settings.input_delay ? f.settings.input_delay - 1 : 0;
             ImGui::SetNextItemWidth(200);
-            if (ImGui::Combo(T("Retraso", "Delay"), &index, items, 8)) {
+            if (ImGui::Combo(T("Retraso de entrada", "Input delay"), &index, items, 8)) {
                 f.settings.input_delay = index ? index + 1 : 0;
                 changed = true;
             }
+            hint(T("Auto (recomendado) se ajusta solo. Menos responde antes, más da menos tirones. Lo decide el "
+                   "anfitrión.",
+                   "Auto (recommended) adjusts by itself. Lower responds sooner, higher stutters less. The host "
+                   "decides."));
             ImGui::Spacing();
             changed |= ImGui::Checkbox(T("Copiar mi progreso online a mi partida de un jugador",
                                          "Copy my online progress to my single-player save"),
                                        &f.settings.copy_online_progress);
-            ImGui::TextWrapped("%s", T("Al guardar una partida online, lo guardado en tu consola reemplaza a tu partida "
-                                       "de un jugador, así al jugar solo sigues desde lo que avanzaste online. Solo pasa "
-                                       "si tu partida de un jugador sigue siendo con la que empezó esa partida; si no, no "
-                                       "se copia. El archivo anterior queda como "
-                                       ".before-online.bak (solo el último).",
-                                       "When an online match is saved, your console's save replaces your single-player "
-                                       "save, so playing alone continues from what you did online. This happens only if "
-                                       "your single-player save is still the one that match started from; otherwise it is "
-                                       "not copied. The previous file is kept as "
-                                       ".before-online.bak (only the latest one)."));
+            hint(T("Al jugar solo sigues desde lo que avanzaste online. Se guarda una copia de la partida anterior.",
+                   "Playing alone goes on from what you did online. A copy of the previous save is kept."));
             ImGui::EndTabItem();
         }
         if (ImGui::BeginTabItem(T("Tu Kirby", "Your Kirby"))) {
             focus_on_enter(f);  // opened with a gamepad: the selected tab takes the focus
             ImGui::Spacing();
-            ImGui::TextWrapped("%s", T("Tu color en las partidas online: todos los jugadores ven a tu Kirby así. "
-                                       "Cada uno elige el suyo.",
-                                       "Your colour in online matches: every player sees your Kirby like this. "
-                                       "Everyone picks their own."));
+            ImGui::TextDisabled("%s", T("Tu color en las partidas online.", "Your colour in online matches."));
             const std::uint32_t current = my_kirby_color(f);
             ImDrawList* dl = ImGui::GetWindowDrawList();
             const ImVec2 preview = ImGui::GetCursorScreenPos();
@@ -2366,11 +2593,10 @@ void screen_options(Front& f) {
             }
             ImGui::EndGroup();
             ImGui::Spacing();
-            if (ImGui::Checkbox(T("Mostrar los nombres sobre los Kirby (online)", "Show names above the Kirbys (online)"),
+            if (ImGui::Checkbox(T("Mostrar los nombres de los jugadores (online, beta)",
+                                  "Show the players' names (online, beta)"),
                                 &f.settings.show_names))
                 changed = true;
-            ImGui::SameLine();
-            ImGui::TextColored(ImVec4(1.0f, 0.55f, 0.6f, 1.0f), "%s", T("Beta, no usar", "Beta, do not use"));
             ImGui::EndTabItem();
         }
         if (ImGui::BeginTabItem(T("Juego", "Game"))) {
@@ -2445,6 +2671,7 @@ bool run_frontend(std::vector<std::string>& args, gbarecomp::RunOptions& options
     const ImageFilter& saved_filter = image_filter(f.settings.filter);
     f.settings.filter = saved_filter.hqx && !f.hqx ? "smooth" : saved_filter.id;
     load_keys(dir, f.keys);
+    load_pad_buttons(f);
     if (!lan_test()) std::snprintf(f.name, sizeof(f.name), "%s", f.settings.name.c_str());
     f.lan = lan_test() || f.settings.lan;
     std::snprintf(f.lan_host, sizeof(f.lan_host), "%s", f.settings.lan_host.c_str());
@@ -2506,6 +2733,9 @@ bool run_frontend(std::vector<std::string>& args, gbarecomp::RunOptions& options
     }
     apply_style();
     ImGui_ImplSDL2_InitForOpenGL(window, gl);
+    // Every connected gamepad moves through the menu, not only the first one SDL lists (that one
+    // may be a wheel, a virtual pad or one switched off on the sofa).
+    ImGui_ImplSDL2_SetGamepadMode(ImGui_ImplSDL2_GamepadMode_AutoAll);
     ImGui_ImplOpenGL3_Init(glsl_version);
     f.logo = load_png(dir / "assets" / "kamo" / "logo.png");
     {
@@ -2532,22 +2762,33 @@ bool run_frontend(std::vector<std::string>& args, gbarecomp::RunOptions& options
                 f.capture_key = -1;
                 continue;
             }
+            if (f.capture_pad >= 0 && capture_pad_button(f, e)) continue;
             ImGui_ImplSDL2_ProcessEvent(&e);
-            if (e.type == SDL_CONTROLLERBUTTONDOWN || e.type == SDL_KEYDOWN ||
-                (e.type == SDL_CONTROLLERAXISMOTION && std::abs(e.caxis.value) > 16000))
+            const bool pad = e.type == SDL_CONTROLLERBUTTONDOWN ||
+                             (e.type == SDL_CONTROLLERAXISMOTION && std::abs(e.caxis.value) > 16000);
+            if (pad || e.type == SDL_KEYDOWN) {
                 g_nav_input = true;
-            else if (e.type == SDL_MOUSEBUTTONDOWN || e.type == SDL_MOUSEWHEEL)
+                g_pad_input = pad;
+            } else if (e.type == SDL_MOUSEBUTTONDOWN || e.type == SDL_MOUSEWHEEL) {
                 g_nav_input = false;
+                g_pad_input = false;
+            }
             if (e.type == SDL_QUIT) f.quit = true;
             if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_CLOSE) f.quit = true;
         }
         if (f.np && f.np->pump) f.np->pump(f.np->ctx);
+        // While Options waits for a gamepad button, and until the one taken is let go, the gamepad
+        // does not move through the menu: that press must not also click a row.
+        if (f.pad_release_wait && !any_pad_button_held()) f.pad_release_wait = false;
+        if (f.capture_pad >= 0 || f.pad_release_wait) io.ConfigFlags &= ~ImGuiConfigFlags_NavEnableGamepad;
+        else io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
 
-        g_nav_busy = f.capture_key >= 0 || io.WantTextInput ||
+        g_nav_busy = f.capture_key >= 0 || f.capture_pad >= 0 || io.WantTextInput ||
                      ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
         ImGui_ImplOpenGL3_NewFrame();
         ImGui_ImplSDL2_NewFrame();
         ImGui::NewFrame();
+        drop_lost_pad_keyboard();
         ImGui::SetNextWindowPos(ImVec2(0, 0));
         ImGui::SetNextWindowSize(io.DisplaySize);
         ImGui::Begin("KAMO", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
@@ -2607,10 +2848,34 @@ bool run_frontend(std::vector<std::string>& args, gbarecomp::RunOptions& options
     args.push_back(std::to_string(f.settings.scale));
     args.push_back("--volume");
     args.push_back(std::to_string(f.settings.volume));
-    if (f.settings.fullscreen) args.push_back("--fullscreen=1");
+    if (f.settings.fullscreen > 0) args.push_back("--fullscreen=" + std::to_string(f.settings.fullscreen));
+    // Screen colors and scanlines (the in-game menu changes them while playing).
+    static const char* const kScreens[] = {"raw", "unlit", "frontlit", "backlit"};
+    static const int kScanlineStrengths[] = {0, 25, 45, 65};  // as patch gbarecomp-0022
+    args.push_back("--screen");
+    args.push_back(kScreens[std::clamp(f.settings.colors, 0, 3)]);
+    args.push_back("--scanlines");
+    args.push_back(f.settings.scanlines > 0 ? "1" : "0");
+    if (f.settings.scanlines > 0) {
+        args.push_back("--scanline-strength");
+        args.push_back(std::to_string(kScanlineStrengths[std::clamp(f.settings.scanlines, 0, 3)]));
+    }
+    options.show_fps_by_default = f.settings.show_fps;
+    // Enhanced audio: the runtime reads it when the game starts (the in-game menu switches it live).
+#if defined(_WIN32)
+    _putenv_s("GBARECOMP_AUDIO_SHADOW", f.settings.enhanced_audio ? "1" : "0");
+#else
+    setenv("GBARECOMP_AUDIO_SHADOW", f.settings.enhanced_audio ? "1" : "0", 1);
+#endif
     if (f.settings.stretch) {
         args.push_back("--stretch");
         args.push_back("1");
+    }
+    // Single player only: online matches never get a wider view.
+    const bool online = options.netplay && options.netplay->enabled;
+    if (f.settings.widescreen && !online) {
+        args.push_back("--view-width");
+        args.push_back(std::to_string(widescreen_width(f.settings.widescreen_distance)));
     }
     // Alone, the game window can be reshaped only with Stretch on (online windows always can).
     options.freely_resizable_window = f.settings.stretch;

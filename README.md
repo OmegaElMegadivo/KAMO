@@ -38,6 +38,7 @@ reproduced by the GBARecomp runtime.
 | | |
 |---|---|
 | Single player | ✅ Playable |
+| True widescreen 16:9, single player | 🧪 Beta (0.7.0): four view distances, HUD at the screen edges |
 | Online co-op, 2 players (public and private rooms) | ✅ Tested between two PCs |
 | Online co-op, 3–4 players | 🧪 Testing: no port to open (direct ICE links, 0.6.0); not yet played between real PCs |
 | LAN / Direct IP rooms, 2–4 players, no sign-in | 🧪 Testing: not yet played in a real match |
@@ -62,20 +63,36 @@ See the [roadmap](docs/ROADMAP.md) for details.
    online. **Back to main menu** there, or closing the window, returns to KAMO's menu. Every menu
    works with a gamepad too (B goes back).
 4. Keys: arrows move, **Z** is A (jump), **X** is B, **C** / **V** are L / R, **Enter** is Start,
-   **Right Shift** is Select. On a gamepad the d-pad or the left stick moves.
+   **Right Shift** is Select. On a gamepad the d-pad or the left stick moves. Keys and gamepad
+   buttons change in **Options > Controls** or in the game menu. With a gamepad, text fields
+   (names, room address, passwords, chat) open an on-screen keyboard. A controller SDL does not
+   know works once a `gamecontrollerdb.txt` with its mapping is placed next to `KAMO.exe`.
 
 **16:9 screens.** The game was made for the GBA's 3:2 screen, so full screen on a 16:9 monitor
-leaves bars at the sides. **Options > Display and sound > Stretch to fill the screen** removes
-them, alone and online (each player chooses for their own screen): the picture gets wider and
-shows no more of the level.
+leaves bars at the sides. **Options > Picture > Picture** (also in the in-game menu,
+F1 / R3) chooses how the picture fills it:
 
-**Picture.** **Options > Display and sound > Image filter**: Sharp pixels (the original look),
-Smooth, or HQ2x, HQ3x and HQ4x, which round off the edges of the pixel art and use more CPU.
-Online, each player picks their own.
+- **Original** keeps the bars.
+- **Stretched** covers them, alone and online (each player chooses for their own screen): the
+  picture gets wider and shows no more of the level.
+- **Widescreen** (beta, near / medium / far / farthest) shows more of each room instead, with
+  the game's own scenery; farther shows more of the room with smaller pixels, and the HUD stays
+  at the screen's edges. Single player only (online plays Original), and menus, maps, cutscenes
+  and narrow rooms keep black bars.
+
+**Picture.** **Options > Picture**, also in the in-game menu:
+- **Image filter:** Sharp pixels (the original look), Smooth, or HQ2x, HQ3x and HQ4x, which
+  round off the edges of the pixel art and use more CPU.
+- **Screen colors:** Vivid (the game's colors as they are), or those of a Game Boy Advance or
+  GBA SP screen.
+- **Scanlines:** off, light, medium or strong.
+
+Online, each player picks their own. Options has the same three groups as the in-game menu
+(F1 / R3): Display (window, full screen, FPS), Picture and Sound (volume, enhanced audio).
 
 **Graphics card.** The processor draws the game; the graphics card only scales the picture to the
 window. On a PC with two (most gaming laptops) KAMO asks for the dedicated one. **Options >
-Display and sound > Graphics card** shows the one in use and lets you pick the integrated one or
+Display > Advanced > Graphics card** shows the one in use and lets you pick the integrated one or
 none; a change applies the next time KAMO starts.
 
 Each time its menu opens, KAMO checks for a new version and updates itself after checking the
@@ -113,7 +130,7 @@ on the router. Windows Firewall on the host must let KAMO in, and on each PC tha
 LAN rooms; otherwise type the host's address.
 
 **Your Kirby.** Pick your Kirby's colour in **Options > Your Kirby**: every player in the match sees
-your Kirby in it. Names above the Kirbys are there too, as a beta (off by default).
+your Kirby in it. Small names under the Kirbys are there too, as a beta (off by default).
 
 **Input lag.** With **Automatic** (the default) the match starts from the room's pings and then
 adjusts the delay by itself while you play. A number in **Options > Online** fixes it instead:

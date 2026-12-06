@@ -11,20 +11,43 @@ runtime used up to 0.1.x was retired in 0.2.x.
 - [x] KAMO's own menu: ROM setup, Play alone / online, options, keyboard keys
 - [x] Back to the main menu from the game
 - [x] Pixel-art main menu, and the same look on every menu screen (0.4.0)
-- [ ] Stretch the picture to fill a 16:9 screen (Options > Display and sound): added, still to be
-  checked in the game
-- [ ] True widescreen: more of each level visible on a 16:9 screen (needs a Kirby view policy for
-  GBARecomp's wider view)
+- [x] Stretch the picture to fill a 16:9 screen (Options > Display and sound): the window opens
+  16:9 at the chosen size, switches shape when stretch is turned on or off from the game menu, and
+  exclusive full screen keeps the desktop resolution instead of switching the monitor to 720x480
+  (checked on a 1920x1080 screen; Recomp report)
+- [ ] True widescreen (beta, single player; Options > Picture > Picture, which also
+  holds Original and Stretched): a 16:9 view whose
+  margins show the room's own tiles, at four distances from 284x160 to 384x216 (farther
+  shows more of the room on every side, with smaller pixels; 320x180 and 384x216 scale to
+  1080p and 1440p exactly). The tiles are read from the room tilemaps the game keeps in memory, and
+  checked every frame against the screen. At a room's edge (any side) the picture slides
+  instead of showing past it; menus, maps, cutscenes and rooms narrower than the view get black bars. Enemies and
+  items in the margins are drawn too, and spawn outside the view rather than in it (the game's
+  sprite limits and object spawn/despawn windows grow with the view); background layers are
+  stretched over the view instead of repeated.
+  The HUD stays put at the screen's edges: the phone top left, the ability, lives and health
+  bottom left, the area name bottom right; the other Kirbys' icons and offscreen markers too. The in-game menu (F1 / R3) changes it too, while playing.
+  Checked in the hub and the title demo levels. Still to do:
+  a real playthrough, and an online view policy (#18)
 - [ ] Image filters in Options: sharp pixels, smooth, HQ2x/HQ3x/HQ4x (built; not yet checked in
   the game)
-- [ ] Graphics card choice in Options > Display and sound (dedicated by default on laptops with
+- [ ] Graphics card choice in Options > Display > Advanced (dedicated by default on laptops with
   two, integrated, or none); to be checked on a laptop with two
 - [x] Game menu (F1, Esc, a stick click) in KAMO's look and language, with the Display and sound
   options (kept for the next game) and the list of shortcuts (0.5.0)
+- [x] Options and the game menu offer the same settings, in the same groups (Display, Picture,
+  Sound): full screen mode, FPS, screen colors (vivid, GBA, GBA SP), scanlines and enhanced
+  audio are in both and kept for the next game; the game menu's separate Audio switch is gone
+  (volume 0 mutes)
 - [x] Every menu works with a gamepad or the keyboard (B / Esc goes back), and stays centred on a
   big or full-screen window (0.5.0)
 - [ ] Keyboard A = Z, B = X by default; the left stick moves; keyboard and gamepad buttons change
   from the game menu (F1 > Keyboard / Gamepad) and apply at once (0.6.3, to be checked)
+- [ ] Full gamepad support in KAMO's menu (Recomp reports): gamepad buttons change from
+  Options > Controls too; every text field (names, room address, passwords, chat) opens an
+  on-screen keyboard when reached with a gamepad; a `gamecontrollerdb.txt` next to KAMO.exe adds
+  mappings for unusual controllers. Built and checked with the keyboard standing in for a gamepad;
+  still to be checked with a real gamepad
 - [x] The three multiplayer sub-games with four consoles (test `subgames`)
 - [ ] Coverage of the whole game, including bosses
 - [ ] Full single-player playthrough without issues
@@ -43,7 +66,8 @@ runtime used up to 0.1.x was retired in 0.2.x.
 - [x] Connection readout in the game (F) and an online log with 30 s summaries (0.4.0)
 - [x] Starting input delay sized for the host relay; a fixed delay is respected (0.4.0)
 - [x] Each player's Kirby colour, seen by everyone
-- [ ] Names above the Kirbys (beta: off by default, Options > Your Kirby)
+- [ ] Small names under the Kirbys, so they stay put when a Kirby puffs up (beta: off by
+  default, Options > Your Kirby)
 - [ ] The same colour for your Kirby when playing alone
 - [x] Gamepad menu on a stick click (L3 / R3) or Guide, not Start + Select, which Kirby uses
   (Select drops the copy ability, Start pauses every player) (0.6.1)
