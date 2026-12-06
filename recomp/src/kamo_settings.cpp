@@ -66,6 +66,8 @@ Settings load_settings(const std::filesystem::path& dir) {
         else if (key == "lan") s.lan = value == "1";
         else if (key == "lan_host") s.lan_host = value.substr(0, 63);
     }
+    // The menu offers one picture choice: older files could have both on, and widescreen wins.
+    if (s.widescreen) s.stretch = false;
     return s;
 }
 

@@ -1,11 +1,12 @@
 # Issue #18: true 16:9 widescreen
 
 **Status:** first version, single player only, beta (`recomp/src/kamo_widescreen.cpp`).
-Options > Display and sound > True widescreen passes `--view-width` from
-`kWidescreenDistances` (284x160, 320x180, 356x200, 384x216; the Distance slider, saved as
-`widescreen_distance`); the in-game menu row "True widescreen (beta)" (patch
-`gbarecomp-0020-widescreen-menu-row.patch`) changes the width live through the runtime's
-`apply_runtime_view_geometry`. Alone, `configure_widescreen` is always installed (the view starts
+Options > Display and sound > Picture (Original / Stretched / Widescreen near-farthest, one
+choice) passes `--view-width` from `kWidescreenDistances` (284x160, 320x180, 356x200, 384x216;
+saved as `widescreen_beta` + `widescreen_distance`, with `stretch` off). The in-game menu row
+"Picture" (`display.view`, patch `gbarecomp-0021-picture-menu-row.patch` over the width plumbing
+of `gbarecomp-0020-widescreen-menu-row.patch`) sets stretch and width live through the runtime's
+`apply_runtime_view_geometry`; with no wide view allowed it offers only Original and Stretched. Alone, `configure_widescreen` is always installed (the view starts
 at 240 without `--view-width`); `main.cpp` then installs
 the Kirby view policy (never for netplay). `KAMO_WS_LOG=1` prints each status change.
 

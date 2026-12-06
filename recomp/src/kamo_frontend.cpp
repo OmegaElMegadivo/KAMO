@@ -2341,28 +2341,33 @@ void screen_options(Front& f) {
             ImGui::SetNextItemWidth(320);
             changed |= ImGui::SliderInt(T("Tamaño de la ventana", "Window size"), &f.settings.scale, 1, 6, "x%d");
             changed |= ImGui::Checkbox(T("Pantalla completa", "Full screen"), &f.settings.fullscreen);
-            changed |= ImGui::Checkbox(T("Estirar para llenar la pantalla (16:9)", "Stretch to fill the screen (16:9)"),
-                                       &f.settings.stretch);
-            hint(T("Cubre las franjas de los lados ensanchando la imagen; no muestra más del nivel.",
-                   "Covers the side bars by widening the picture; it shows no more of the level."));
-            changed |= ImGui::Checkbox(T("Panorámica real (16:9, beta)", "True widescreen (16:9, beta)"),
-                                       &f.settings.widescreen);
-            hint(T("Al jugar solo, muestra más de cada sala a los lados. Online se juega en 3:2.",
-                   "Playing alone, shows more of each room at the sides. Online stays 3:2."));
-            if (f.settings.widescreen) {
-                constexpr int kLast = int(std::size(kWidescreenDistances)) - 1;
-                const auto& d = kWidescreenDistances[std::clamp(f.settings.widescreen_distance, 0, kLast)];
-                char label[32];
-                std::snprintf(label, sizeof(label), "%d (%dx%d)", f.settings.widescreen_distance + 1, d.width, d.height);
-                ImGui::Indent();
-                ImGui::SetNextItemWidth(260);
-                changed |= ImGui::SliderInt(T("Distancia", "Distance"), &f.settings.widescreen_distance, 0, kLast,
-                                            label, ImGuiSliderFlags_AlwaysClamp);
-                hint(T("Más lejos se ve más nivel con píxeles más pequeños. 2 y 4 quedan exactos en pantallas "
-                       "1080p y 1440p. En las más lejanas algún enemigo puede aparecer cerca del borde.",
-                       "Farther shows more of the level with smaller pixels. 2 and 4 fit 1080p and 1440p screens "
-                       "exactly. At the farthest, an enemy can appear near the edge."));
-                ImGui::Unindent();
+            {
+                // One choice for how the picture fills the screen (the same row as the in-game menu's).
+                const char* views[] = {
+                    T("Original", "Original"),
+                    T("Estirada", "Stretched"),
+                    T("Panorámica cerca", "Widescreen: near"),
+                    T("Panorámica media", "Widescreen: medium"),
+                    T("Panorámica lejos", "Widescreen: far"),
+                    T("Panorámica muy lejos", "Widescreen: farthest"),
+                };
+                static_assert(std::size(views) == 2 + std::size(kWidescreenDistances));
+                int view = f.settings.widescreen
+                               ? 2 + std::clamp(f.settings.widescreen_distance, 0, int(std::size(kWidescreenDistances)) - 1)
+                               : f.settings.stretch ? 1 : 0;
+                ImGui::SetNextItemWidth(320);
+                if (ImGui::Combo(T("Imagen", "Picture"), &view, views, int(std::size(views)))) {
+                    f.settings.stretch = view == 1;
+                    f.settings.widescreen = view >= 2;
+                    if (view >= 2) f.settings.widescreen_distance = view - 2;
+                    changed = true;
+                }
+                hint(T("Original deja franjas a los lados. Estirada las cubre ensanchando la imagen. "
+                       "Panorámica (beta) muestra más de cada sala; más lejos se ve más, con píxeles más "
+                       "pequeños. Online siempre se juega en Original o Estirada.",
+                       "Original keeps the bars at the sides. Stretched covers them with a wider picture. "
+                       "Widescreen (beta) shows more of each room; farther shows more, with smaller pixels. "
+                       "Online always plays Original or Stretched."));
             }
             ImGui::SetNextItemWidth(320);
             changed |= ImGui::SliderInt(T("Volumen", "Volume"), &f.settings.volume, 0, 100, "%d%%");

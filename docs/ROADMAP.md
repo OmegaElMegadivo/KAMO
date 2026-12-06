@@ -15,8 +15,9 @@ runtime used up to 0.1.x was retired in 0.2.x.
   16:9 at the chosen size, switches shape when stretch is turned on or off from the game menu, and
   exclusive full screen keeps the desktop resolution instead of switching the monitor to 720x480
   (checked on a 1920x1080 screen; Recomp report)
-- [ ] True widescreen (beta, single player; Options > Display and sound): a 16:9 view whose
-  margins show the room's own tiles, with a distance setting from 284x160 to 384x216 (farther
+- [ ] True widescreen (beta, single player; Options > Display and sound > Picture, which also
+  holds Original and Stretched): a 16:9 view whose
+  margins show the room's own tiles, at four distances from 284x160 to 384x216 (farther
   shows more of the room on every side, with smaller pixels; 320x180 and 384x216 scale to
   1080p and 1440p exactly). The tiles are read from the room tilemaps the game keeps in memory, and
   checked every frame against the screen. At a room's edge (any side) the picture slides

@@ -62,10 +62,19 @@ const std::unordered_map<std::string, const char*>& spanish_texts() {
         {"HQ2x-HQ4x round off the edges of the pixel art and use more CPU.",
          "HQ2x-HQ4x redondean los bordes del pixel art y usan más CPU."},
         {"Sharp pixels", "Píxeles nítidos"},
-        {"True widescreen (beta)", "Panorámica real (beta)"},
-        {"Shows more of each room around the picture. Farther distances show more, with smaller pixels.",
-         "Muestra más de cada sala alrededor de la imagen. Las distancias más lejanas muestran más, "
-         "con píxeles más pequeños."},
+        {"Picture", "Imagen"},
+        {"Original", "Original"},
+        {"Stretched", "Estirada"},
+        {"Widescreen: near", "Panorámica cerca"},
+        {"Widescreen: medium", "Panorámica media"},
+        {"Widescreen: far", "Panorámica lejos"},
+        {"Widescreen: farthest", "Panorámica muy lejos"},
+        {"Original keeps the bars at the sides. Stretched covers them with a wider picture. "
+         "Widescreen shows more of each room; farther shows more, with smaller pixels.",
+         "Original deja franjas a los lados. Estirada las cubre ensanchando la imagen. "
+         "Panorámica muestra más de cada sala; más lejos se ve más, con píxeles más pequeños."},
+        {"Original keeps the bars at the sides. Stretched covers them with a wider picture.",
+         "Original deja franjas a los lados. Estirada las cubre ensanchando la imagen."},
         {"Smooth", "Suave"},
         {"Resolution scale", "Escala de resolución"},
         {"View mode", "Vista"},
@@ -274,9 +283,10 @@ void menu_changed(const char* key, int value) {
     else if (std::strcmp(key, RECOMP_RUNTIME_UI_KEY_WINDOW_SCALE) == 0) s.scale = std::clamp(value, 1, 6);
     else if (std::strcmp(key, RECOMP_RUNTIME_UI_KEY_VOLUME) == 0) s.volume = std::clamp(value, 0, 100);
     else if (std::strcmp(key, "display.stretch") == 0) s.stretch = value != 0;
-    else if (std::strcmp(key, "display.widescreen") == 0) {  // 0 off, then the distances
-        s.widescreen = value > 0;
-        if (value > 0) s.widescreen_distance = value - 1;
+    else if (std::strcmp(key, "display.view") == 0) {  // Original, Stretched, then the distances
+        s.stretch = value == 1;
+        s.widescreen = value >= 2;
+        if (value >= 2) s.widescreen_distance = value - 2;
     }
     else if (std::strcmp(key, "display.image_filter") == 0) {
         static const char* const ids[] = {"nearest", "smooth", "hq2x", "hq3x", "hq4x"};
