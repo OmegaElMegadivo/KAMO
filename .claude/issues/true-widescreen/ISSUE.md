@@ -56,8 +56,14 @@ Checked with an A/B capture of the title demo: items and objects appear in the m
 
 - HUD sprites (such as "DEMO") still slide with the native picture. The HUD itself is BG1 and
   is placed by `hud_provider()` (`g_ws_bg_xy_provider`): its top 32 rows stick to the view's
-  top, its bottom 32 rows to the view's bottom, the rest centred, all centred horizontally;
-  only while no room layer uses BG1.
+  top, its bottom 32 rows to the view's bottom; in those bands columns 0-149 stick to the left
+  edge and 150-239 to the right edge; the rest is centred. Only while no room layer uses BG1.
+- The other Kirbys' HUD sprites (katam `DrawHudOtherKirbys`): the HUD task pointer at
+  `0x03000010`, its struct has the icon state at `+0x15` (1 offscreen marker, 2 other room) and
+  `Sprite[3][4]` at `+0x20`. `find_hud_icons()` matches OAM entries by those sprites' tiles and
+  position; other-room icons move with the HUD's left side, offscreen markers are clamped to the
+  wide view's edges (the game's rule, with gKirbys `0x02020EE0` and the camera at LevelInfo
+  `+0x0C`). Offscreen markers checked in a capture; other-room icons not seen yet.
 - Objects more than about 32 pixels past the native edge do not exist yet (the game spawns them
   there): from 356 wide, one can appear in the outer pixels of the margin.
 - No full playthrough yet: boss rooms, water/HDMA effects and the pause menu are unchecked.

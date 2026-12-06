@@ -54,6 +54,20 @@ constexpr unsigned kFlagUnsupported = 0x40 | 0x80 | 0x100;  // block maps and fl
 // A margin layer is used only when this share of its on-screen tiles matches the hardware map.
 constexpr int kMinMatchPercent = 95;
 
+// The gameplay HUD's sprites for the other Kirbys (katam: GameplayHud, DrawHudOtherKirbys).
+constexpr std::uint32_t kKirbys = 0x02020EE0;          // gKirbys[4]
+constexpr std::uint32_t kKirbySize = 0x1A8;
+constexpr std::uint32_t kKirbyX = 0x40, kKirbyY = 0x44;  // 24.8 fixed point, room pixels
+constexpr std::uint32_t kKirbyCount = 0x0203AD44;      // gNumKirbys
+constexpr std::uint32_t kHudTaskPtr = 0x03000010;      // gGameplayHudTask
+constexpr std::uint32_t kTaskStructOffset = 0x06, kTaskFlags = 0x12;
+constexpr unsigned kTaskUseEwram = 0x10;
+constexpr std::uint32_t kHudIconState = 0x15;  // per Kirby: 1 offscreen in this room, 2 other room
+constexpr std::uint32_t kHudSprites = 0x20;    // Sprite[3][4]: body, ability, effect per Kirby
+constexpr std::uint32_t kSpriteSize = 0x28;
+constexpr std::uint32_t kSpriteTiles = 0x00, kSpriteX = 0x10, kSpriteY = 0x12;
+constexpr std::uint32_t kViewport = 0x0C;      // LevelInfo: camera, 24.8 fixed point
+
 struct Layer {
     bool ready = false;
     const std::uint8_t* map = nullptr;  // full tilemap, host memory
@@ -79,12 +93,21 @@ struct State {
     // picture: native-relative positions of its 240x160 box, by band.
     bool hud = false;
     int hud_left = 0, hud_top_band = 0, hud_middle_band = 0, hud_bottom_band = 0;
+    int hud_left_edge = 0, hud_right_edge = 0;  // the box at the view's left / right edge
+    // The other Kirbys' HUD icons this frame: their tiles, where the game put them, and the move
+    // that puts them on the wide view instead.
+    struct Icon { int tile_lo = 0, tile_hi = 0, x = 0, y = 0, dx = 0, dy = 0; };
+    std::array<Icon, 9> icons;
+    int icon_count = 0;
 } g;
 
 // The HUD's bands in native rows: the phone and battery at the top, the ability name, lives,
 // health and area name at the bottom. Each band sticks to its own edge of the screen.
 constexpr int kHudBg = 1;
 constexpr int kHudTopRows = 32, kHudBottomRows = 32;
+// In those bands, columns left of this stick to the view's left edge (phone, ability, lives,
+// health), the rest to its right edge (area name, boss health).
+constexpr int kHudSplitColumn = 150;
 
 int floor_div(int value, int d) { return value >= 0 ? value / d : -((-value + d - 1) / d); }
 int wrap(int value, int m) { return (value % m + m) % m; }
@@ -210,26 +233,112 @@ int sprite_limits(std::uint32_t pc, std::uint32_t original, std::uint32_t* out) 
     return 1;
 }
 
+// The HUD icon this sprite belongs to, or null: its tiles and a position near the icon's.
+const State::Icon* hud_icon(std::uint16_t attr0, std::uint16_t attr1, std::uint16_t attr2) {
+    if (!g.icon_count) return nullptr;
+    const int tile = attr2 & 1023;
+    int x = attr1 & 511, y = attr0 & 255;
+    if (x >= 256) x -= 512;
+    if (y >= 160) y -= 256;
+    for (int i = 0; i < g.icon_count; ++i) {
+        const auto& icon = g.icons[i];
+        if (tile >= icon.tile_lo && tile < icon.tile_hi && std::abs(x - icon.x) <= 40 && std::abs(y - icon.y) <= 40)
+            return &icon;
+    }
+    return nullptr;
+}
+
 // Sprite Y is 8 bits, so a sprite just under the screen and one just above it share values. With
 // rows below the screen, a Y that lands there means below; the rest wraps above, as on hardware.
-int sprite_y(int, std::uint16_t attr0, std::uint16_t, std::uint16_t, int* out_y) {
-    if (!g.room || (!g.extra_top && !g.extra_bottom)) return 0;
+int sprite_y(int, std::uint16_t attr0, std::uint16_t attr1, std::uint16_t attr2, int* out_y) {
+    if (!g.room) return 0;
     const int raw = attr0 & 0xFF;
-    *out_y = raw < 160 + g.extra_bottom ? raw : raw - 256;
+    int y = raw < 160 + g.extra_bottom ? raw : raw - 256;
+    if (const auto* icon = hud_icon(attr0, attr1, attr2)) {
+        y = (raw >= 160 ? raw - 256 : raw) + icon->dy;
+    } else if (!g.extra_top && !g.extra_bottom) {
+        return 0;
+    }
+    *out_y = y;
     return 1;
+}
+
+int sprite_x(int, std::uint16_t attr0, std::uint16_t attr1, std::uint16_t attr2, int* out_x) {
+    const auto* icon = g.room ? hud_icon(attr0, attr1, attr2) : nullptr;
+    if (!icon) return 0;
+    const int raw = attr1 & 511;
+    *out_x = (raw >= 256 ? raw - 512 : raw) + icon->dx;
+    return 1;
+}
+
+// Finds the other Kirbys' HUD icons and where they go on the wide view. An icon in the HUD row
+// (Kirby in another room) moves with the HUD's left side. An offscreen marker (Kirby in this room)
+// is placed by the game's own rule, clamped to the wide view's edges instead of the native ones.
+void find_hud_icons(gba::GbaBus& bus, const std::uint8_t* level, int view_left, int view_top, int view_w,
+                    int view_h) {
+    g.icon_count = 0;
+    const std::uint8_t* iwram = bus.iwram_ptr();
+    const std::uint8_t* ewram = bus.ewram_ptr();
+    const std::uint32_t task_addr = u32_at(iwram + (kHudTaskPtr - 0x03000000));
+    const auto* task = guest(bus, task_addr, 0x14);
+    if (!task) return;
+    const unsigned offset = u16_at(task + kTaskStructOffset);
+    const std::uint32_t hud_addr = (u16_at(task + kTaskFlags) & kTaskUseEwram) ? 0x02000000u + offset * 4
+                                                                              : 0x03000000u + offset;
+    const auto* hud = guest(bus, hud_addr, kHudSprites + 12 * kSpriteSize);
+    if (!hud) return;
+    const unsigned count = std::min(4u, unsigned(ewram[kKirbyCount - 0x02000000]));
+    const unsigned local = ewram[kLocalPlayerId - 0x02000000] & 3;
+    const int left = -view_left, top = -view_top, right = view_w - view_left, bottom = view_h - view_top;
+    for (unsigned i = 0; i < count; ++i) {
+        const unsigned state = hud[kHudIconState + i];
+        if (i == local || (state != 1 && state != 2)) continue;
+        const std::uint8_t* body = hud + kHudSprites + i * kSpriteSize;
+        const int bx = static_cast<std::int16_t>(u16_at(body + kSpriteX));
+        const int by = static_cast<std::int16_t>(u16_at(body + kSpriteY));
+        int dx, dy;
+        if (state == 2) {
+            dx = g.hud_left_edge;
+            dy = by < 80 ? g.hud_top_band : g.hud_bottom_band;
+        } else {
+            const std::uint8_t* kirby = ewram + (kKirbys - 0x02000000) + i * kKirbySize;
+            const int kx = (static_cast<std::int32_t>(u32_at(kirby + kKirbyX)) -
+                            static_cast<std::int32_t>(u32_at(level + kViewport))) >> 8;
+            const int ky = (static_cast<std::int32_t>(u32_at(kirby + kKirbyY)) -
+                            static_cast<std::int32_t>(u32_at(level + kViewport + 4))) >> 8;
+            dx = std::clamp(kx, left + 6, right - 8) - std::clamp(kx, 6, 232);
+            dy = std::clamp(ky, top + 10, bottom - 20) - std::clamp(ky, 10, 140);
+        }
+        for (int part = 0; part < 3 && g.icon_count < int(g.icons.size()); ++part) {
+            const std::uint8_t* sprite = hud + kHudSprites + (part * 4 + i) * kSpriteSize;
+            const std::uint32_t tiles = u32_at(sprite + kSpriteTiles);
+            if (tiles < 0x06010000u || tiles >= 0x06018000u) continue;
+            const int tile = static_cast<int>((tiles - 0x06010000u) / 32);
+            g.icons[g.icon_count++] = {tile, tile + 16, bx, by, dx, dy};
+        }
+    }
 }
 
 // Moves the HUD layer's samples so the HUD stays put on the screen while the native picture
 // slides at room edges, with each band at its own edge of the wider view.
 int hud_provider(int bg, int x, int y, int* source_x, int* source_y) {
     if (!g.hud || bg != kHudBg) return 0;
-    const int sx = x - g.hud_left;
+    int sx = x - g.hud_left;
     int sy = y - g.hud_bottom_band;
+    bool edge_band = true;
     if (sy < 160 - kHudBottomRows) {
         sy = y - g.hud_top_band;
         if (sy >= kHudTopRows) {
             sy = y - g.hud_middle_band;
             if (sy < kHudTopRows || sy >= 160 - kHudBottomRows) return -1;
+            edge_band = false;
+        }
+    }
+    if (edge_band) {
+        sx = x - g.hud_left_edge;
+        if (sx < 0 || sx >= kHudSplitColumn) {
+            sx = x - g.hud_right_edge;
+            if (sx < kHudSplitColumn) return -1;
         }
     }
     if (sx < 0 || sx >= 240 || sy < 0 || sy >= 160) return -1;
@@ -253,6 +362,7 @@ void install(std::uint32_t extra_left, std::uint32_t) {
     gba::g_ws_bg_xy_provider_layers = 1u << kHudBg;
     g_runtime_thumb_alu_imm_override = sprite_limits;
     gba::g_ws_obj_attr_y_provider = sprite_y;
+    gba::g_ws_obj_attr_x_provider = sprite_x;
     gba::publish_read_only_wide_bg_providers(nullptr, true);
     gba::g_ws_authored_margin_layers = 1;
     gba::g_ws_pillarbox = 1;  // until the first room is verified
@@ -320,12 +430,21 @@ void frame(const gbarecomp::ExtendedViewFrameInfo* info) {
         g.hud_top_band = -view_top;
         g.hud_middle_band = (view_h - 160) / 2 - view_top;
         g.hud_bottom_band = view_h - 160 - view_top;
+        g.hud_left_edge = -view_left;
+        g.hud_right_edge = view_w - 240 - view_left;
         g.extra_top = view_top;
         g.extra_bottom = static_cast<int>(info->view_height) - static_cast<int>(gba::GbaPpu::kScreenHeight) - view_top;
         g.sprite_left = -view_left;
         g.sprite_right = static_cast<int>(info->view_width) - view_left;
         g.sprite_top = -g.extra_top;
         g.sprite_bottom = 160 + g.extra_bottom;
+    }
+    g.icon_count = 0;
+    if (g.hud) {
+        const std::uint8_t* ewram = bus->ewram_ptr();
+        const unsigned player = ewram[kLocalPlayerId - 0x02000000] & 3;
+        find_hud_icons(*bus, ewram + (kLevelInfo - 0x02000000) + player * kLevelInfoSize, view_left, view_top,
+                       static_cast<int>(info->view_width), static_cast<int>(info->view_height));
     }
     gba::g_ws_pillarbox = g.room ? 0 : 1;
     if (g.log && status != g.last_status) {
