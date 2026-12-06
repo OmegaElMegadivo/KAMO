@@ -6148,3 +6148,94 @@ note = "affine sprite part: y + height >= 0 (top screen limit)"
 [[thumb_alu_immediate_override]]
 addr = 0x08156792
 note = "affine sprite part: y <= 160 (bottom screen limit)"
+
+# Object spawn and despawn windows around the camera, widened for the widescreen distances
+# (kamo_widescreen.cpp, sprite_limits). Without widescreen the callback keeps every value.
+
+[[thumb_alu_immediate_override]]
+addr = 0x0800A0D2
+note = "room objects: camera block - 2 (left of the spawn window), player 1"
+
+[[thumb_alu_immediate_override]]
+addr = 0x0800A0E0
+note = "room objects: camera block - 2 (top of the spawn window), player 1"
+
+[[thumb_alu_immediate_override]]
+addr = 0x0800A1CC
+note = "room objects: spawn window width, 21 blocks"
+
+[[thumb_alu_immediate_override]]
+addr = 0x0800A1EE
+note = "room objects: spawn window height, 16 blocks"
+
+[[thumb_alu_immediate_override]]
+addr = 0x0800A6F8
+note = "scroll spawn: camera block - 2 (left spawn column), player 1"
+
+[[thumb_alu_immediate_override]]
+addr = 0x0800A702
+note = "scroll spawn: camera block - 2 (top spawn row), player 1"
+
+[[thumb_alu_immediate_override]]
+addr = 0x0800A66C
+note = "scroll spawn: right spawn column, left column + 19"
+
+[[thumb_alu_immediate_override]]
+addr = 0x0800A6B4
+note = "scroll spawn: bottom spawn row, top row + 14"
+
+[[thumb_alu_immediate_override]]
+addr = 0x0800A32C
+note = "scroll spawn column: rows covered, 14 blocks"
+
+[[thumb_alu_immediate_override]]
+addr = 0x0800A4D8
+note = "scroll spawn row: columns covered, 19 blocks"
+
+[[thumb_alu_immediate_override]]
+addr = 0x0803D788
+note = "object despawn: |x - camera centre| <= 168"
+
+[[thumb_alu_immediate_override]]
+addr = 0x0803D79C
+note = "object despawn: |y - camera centre| <= 128"
+
+[[thumb_alu_immediate_override]]
+addr = 0x0803D7C6
+note = "object despawn (spawn point): |x - camera centre| <= 168"
+
+[[thumb_alu_immediate_override]]
+addr = 0x0803D7DE
+note = "object despawn (spawn point): |y - camera centre| <= 128"
+
+[[thumb_alu_immediate_override]]
+addr = 0x0803D878
+note = "object despawn (other objects): |x - camera centre| <= 168"
+
+[[thumb_alu_immediate_override]]
+addr = 0x0803D88C
+note = "object despawn (other objects): |y - camera centre| <= 128"
+
+[[thumb_alu_immediate_override]]
+addr = 0x0803D906
+note = "effect despawn: |x - camera centre| <= 168"
+
+[[thumb_alu_immediate_override]]
+addr = 0x0803D91A
+note = "effect despawn: |y - camera centre| <= 128"
+
+[[thumb_alu_immediate_override]]
+addr = 0x0803D96A
+note = "HUD offscreen-Kirby test: x - 120 (screen centre)"
+
+[[thumb_alu_immediate_override]]
+addr = 0x0803D978
+note = "HUD offscreen-Kirby test: |x - centre| > 135"
+
+[[thumb_alu_immediate_override]]
+addr = 0x0803D982
+note = "HUD offscreen-Kirby test: y - 80 (screen centre)"
+
+[[thumb_alu_immediate_override]]
+addr = 0x0803D990
+note = "HUD offscreen-Kirby test: |y - centre| > 95"

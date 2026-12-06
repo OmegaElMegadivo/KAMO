@@ -78,6 +78,7 @@ struct Layer {
     // it (a one-screen picture, which would leave a seam), or hold its edge tiles (the room itself:
     // the game never shows past it, and the edge row is usually solid ground or sky).
     enum class Edge { Repeat, Mirror, Hold } edge = Edge::Repeat;
+    bool window = false;  // copied around the camera (room layers); otherwise a whole background
 };
 
 struct State {
@@ -89,11 +90,20 @@ struct State {
     // Sprite limits the game uses while margins are on, and the rows above/below the screen.
     int sprite_left = 0, sprite_right = 240, sprite_top = 0, sprite_bottom = 160;
     int extra_top = 0, extra_bottom = 0;
+    // The view's widest margins, in 16-pixel blocks: the game's object spawn and despawn windows
+    // grow by this much on every side (0 without widescreen).
+    int spawn_x = 0, spawn_y = 0;
+    // The view's centre and half size in native coordinates, for the HUD's offscreen-Kirby test.
+    int centre_x = 120, centre_y = 80, half_w = 120, half_h = 80;
     // The HUD layer (BG1 when no room layer uses it), placed on the screen instead of the native
     // picture: native-relative positions of its 240x160 box, by band.
     bool hud = false;
     int hud_left = 0, hud_top_band = 0, hud_middle_band = 0, hud_bottom_band = 0;
     int hud_left_edge = 0, hud_right_edge = 0;  // the box at the view's left / right edge
+    // The room's background layers: stretched over the view instead of repeated (their maps are
+    // not drawn to continue past what the native screen shows).
+    unsigned stretched = 0;  // bit per BG
+    int view_left = 0, view_top = 0, view_w = 240, view_h = 160;
     // The other Kirbys' HUD icons this frame: their tiles, where the game put them, and the move
     // that puts them on the wide view instead.
     struct Icon { int tile_lo = 0, tile_hi = 0, x = 0, y = 0, dx = 0, dy = 0; };
@@ -190,6 +200,7 @@ void prepare_layer(gba::GbaBus& bus, const std::uint8_t* io, const std::uint8_t*
     // scrolled by the hardware, so its scroll is all in the register and repeats every map width.
     out.origin_x = int(u16_at(d + kBgSourceX)) - int(u16_at(d + kBgDestX));
     out.origin_y = int(u16_at(d + kBgSourceY)) - int(u16_at(d + kBgDestY));
+    out.window = (flags & kFlagWindow) != 0;
     if (flags & kFlagWindow) {
         out.origin_x += int(u16_at(d + kBgCopiedScrollX)) / 8;
         out.origin_y += int(u16_at(d + kBgCopiedScrollY)) / 8;
@@ -217,8 +228,42 @@ void prepare_layer(gba::GbaBus& bus, const std::uint8_t* io, const std::uint8_t*
 // y <= 160 (game.toml lists the exact compares). Objects already exist a little past the screen,
 // so with margins on the limits move out to the margins and those objects are drawn there
 // instead of popping in.
+// The game spawns a room's objects in a window 2 blocks (32 pixels) past the native screen and
+// removes them 48 pixels past it (game.toml lists the compares). With a wider view both windows
+// grow by the view's widest margin on every side, so objects appear outside the view instead of
+// in it. Every side gets the widest margin because the native picture slides at room edges.
+int object_windows(std::uint32_t pc, std::uint32_t original, std::uint32_t* out) {
+    if (!g.spawn_x && !g.spawn_y) return 0;
+    int value;
+    std::uint32_t expected;
+    switch (pc) {
+    case 0x0800A0D2: case 0x0800A6F8: value = 2 + g.spawn_x; expected = 2; break;
+    case 0x0800A0E0: case 0x0800A702: value = 2 + g.spawn_y; expected = 2; break;
+    case 0x0800A1CC: value = 21 + 2 * g.spawn_x; expected = 21; break;
+    case 0x0800A1EE: value = 16 + 2 * g.spawn_y; expected = 16; break;
+    case 0x0800A66C: case 0x0800A4D8: value = 19 + 2 * g.spawn_x; expected = 19; break;
+    case 0x0800A6B4: case 0x0800A32C: value = 14 + 2 * g.spawn_y; expected = 14; break;
+    case 0x0803D788: case 0x0803D7C6: case 0x0803D878: case 0x0803D906:
+        value = 168 + 16 * g.spawn_x; expected = 168; break;
+    case 0x0803D79C: case 0x0803D7DE: case 0x0803D88C: case 0x0803D91A:
+        value = 128 + 16 * g.spawn_y; expected = 128; break;
+    default: return -1;  // not an object window instruction
+    }
+    if (original != expected) return 0;
+    *out = static_cast<std::uint32_t>(value);
+    return 1;
+}
+
 int sprite_limits(std::uint32_t pc, std::uint32_t original, std::uint32_t* out) {
+    if (const int windows = object_windows(pc, original, out); windows >= 0) return windows;
     if (!g.room) return 0;
+    // The HUD's offscreen-Kirby test, against the wide view: no marker for a Kirby in the margins.
+    switch (pc) {
+    case 0x0803D96A: if (original != 120) return 0; *out = std::uint32_t(g.centre_x); return 1;
+    case 0x0803D978: if (original != 135) return 0; *out = std::uint32_t(g.half_w + 15); return 1;
+    case 0x0803D982: if (original != 80) return 0; *out = std::uint32_t(g.centre_y); return 1;
+    case 0x0803D990: if (original != 95) return 0; *out = std::uint32_t(g.half_h + 15); return 1;
+    }
     int limit;
     std::uint32_t expected;
     switch (pc) {
@@ -319,9 +364,19 @@ void find_hud_icons(gba::GbaBus& bus, const std::uint8_t* level, int view_left, 
     }
 }
 
+// A background layer would repeat or mirror in the margins, with seams where its map was never
+// meant to continue (many are exactly one screen tall); instead the layer's native picture is
+// stretched over the whole view (it keeps its own scrolling and parallax).
+int stretched_background(int x, int y, int* source_x, int* source_y) {
+    *source_x = std::clamp((x + g.view_left) * 240 / g.view_w, 0, 239);
+    *source_y = std::clamp((y + g.view_top) * 160 / g.view_h, 0, 159);
+    return 1;
+}
+
 // Moves the HUD layer's samples so the HUD stays put on the screen while the native picture
 // slides at room edges, with each band at its own edge of the wider view.
 int hud_provider(int bg, int x, int y, int* source_x, int* source_y) {
+    if (g.room && bg >= 0 && bg < 4 && (g.stretched >> bg) & 1) return stretched_background(x, y, source_x, source_y);
     if (!g.hud || bg != kHudBg) return 0;
     int sx = x - g.hud_left;
     int sy = y - g.hud_bottom_band;
@@ -359,7 +414,7 @@ void install(std::uint32_t extra_left, std::uint32_t) {
     g.log = std::getenv("KAMO_WS_LOG") != nullptr;
     gba::g_ws_tilemap_provider = tile_provider;
     gba::g_ws_bg_xy_provider = hud_provider;
-    gba::g_ws_bg_xy_provider_layers = 1u << kHudBg;
+    gba::g_ws_bg_xy_provider_layers = 1u << kHudBg;  // plus stretched backgrounds, per frame
     g_runtime_thumb_alu_imm_override = sprite_limits;
     gba::g_ws_obj_attr_y_provider = sprite_y;
     gba::g_ws_obj_attr_x_provider = sprite_x;
@@ -375,6 +430,7 @@ void frame(const gbarecomp::ExtendedViewFrameInfo* info) {
     for (auto& l : g.layers) l = Layer{};
     int status = 0;  // 0 no room, 1 room too narrow, 2 margins on
     bool hud_free = true;  // no room layer uses the HUD's BG
+    int room_layer = -1;   // the room's own BG
     int view_left = static_cast<int>(g.extra_left);
     int view_top = info ? static_cast<int>(info->extra_top) : 0;
     if (bus && info && info->io && info->view_width > gba::GbaPpu::kScreenWidth) {
@@ -385,6 +441,7 @@ void frame(const gbarecomp::ExtendedViewFrameInfo* info) {
         // The second descriptor is the room itself (the others are its backgrounds); without it
         // verified there is nothing authentic to widen.
         const int room_bg = u16_at(level + kRoomBackgrounds + kBackgroundSize + kBgFlags) & 3;
+        room_layer = room_bg;
         if (u16_at(level + kCurrentRoom) != 0xFFFF && (dispcnt & 7) == 0 && !(dispcnt & 0x80)) {
             for (int i = 0; i < 3; ++i) {
                 const std::uint8_t* d = level + kRoomBackgrounds + i * kBackgroundSize;
@@ -423,6 +480,9 @@ void frame(const gbarecomp::ExtendedViewFrameInfo* info) {
     }
     gba::g_ws_native_view_left = view_left;
     gba::g_ws_native_view_top = view_top;
+    const bool wide = info && info->view_width > gba::GbaPpu::kScreenWidth;
+    g.spawn_x = wide ? (static_cast<int>(info->view_width) - 240 + 15) / 16 : 0;
+    g.spawn_y = wide ? (static_cast<int>(info->view_height) - 160 + 15) / 16 : 0;
     g.hud = g.room && hud_free;
     if (g.room) {
         const int view_w = static_cast<int>(info->view_width), view_h = static_cast<int>(info->view_height);
@@ -430,6 +490,19 @@ void frame(const gbarecomp::ExtendedViewFrameInfo* info) {
         g.hud_top_band = -view_top;
         g.hud_middle_band = (view_h - 160) / 2 - view_top;
         g.hud_bottom_band = view_h - 160 - view_top;
+        g.view_left = view_left;
+        g.view_top = view_top;
+        g.view_w = view_w;
+        g.view_h = view_h;
+        g.stretched = 0;
+        for (int bg = 0; bg < 4; ++bg) {
+            const Layer& l = g.layers[bg];
+            if (l.ready && bg != room_layer) g.stretched |= 1u << bg;
+        }
+        g.half_w = view_w / 2;
+        g.half_h = view_h / 2;
+        g.centre_x = g.half_w - view_left;
+        g.centre_y = g.half_h - view_top;
         g.hud_left_edge = -view_left;
         g.hud_right_edge = view_w - 240 - view_left;
         g.extra_top = view_top;
@@ -446,6 +519,8 @@ void frame(const gbarecomp::ExtendedViewFrameInfo* info) {
         find_hud_icons(*bus, ewram + (kLevelInfo - 0x02000000) + player * kLevelInfoSize, view_left, view_top,
                        static_cast<int>(info->view_width), static_cast<int>(info->view_height));
     }
+    if (!g.room) g.stretched = 0;
+    gba::g_ws_bg_xy_provider_layers = (1u << kHudBg) | g.stretched;
     gba::g_ws_pillarbox = g.room ? 0 : 1;
     if (g.log && status != g.last_status) {
         std::fprintf(stderr, "[kamo:widescreen] frame=%llu %s bg0=%d bg2=%d bg3=%d\n",

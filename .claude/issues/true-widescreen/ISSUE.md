@@ -19,9 +19,11 @@ the Kirby view policy (never for netplay). `KAMO_WS_LOG=1` prints each status ch
   0-1 hardware BG, `0x20` window mode, `0x40/0x80/0x100` unsupported), `+0x34/36` the scroll the
   hardware map was last copied for (set at VBlank, so it matches what is on screen).
 - Window-mode layers (the room, BG3) copy the 31x21 tiles around the camera every VBlank; the
-  margins read the same full tilemap at the neighbouring tiles. Whole-map layers (backgrounds)
-  repeat at their map width; a one-screen picture (30 tiles wide or less) is mirrored instead,
-  so it continues without a seam.
+  margins read the same full tilemap at the neighbouring tiles. Only the room's own layer
+  (descriptor 1) continues with real tiles; its background layers are stretched over the whole
+  view instead (`stretched_background()` through `g_ws_bg_xy_provider`, per frame only for those
+  BGs), because their maps are not drawn to continue: many are one screen tall, and repeating
+  them left seams and a mosaic look.
 - Every frame each layer is checked against the hardware map (three rows of on-screen tiles,
   95% must match). Only verified layers fill the margins; without a verified BG3 the margins are
   black. That also covers menus, the map, cutscenes and sub-games.
@@ -64,7 +66,12 @@ Checked with an A/B capture of the title demo: items and objects appear in the m
   position; other-room icons move with the HUD's left side, offscreen markers are clamped to the
   wide view's edges (the game's rule, with gKirbys `0x02020EE0` and the camera at LevelInfo
   `+0x0C`). Offscreen markers checked in a capture; other-room icons not seen yet.
-- Objects more than about 32 pixels past the native edge do not exist yet (the game spawns them
-  there): from 356 wide, one can appear in the outer pixels of the margin.
+- Object windows: the game spawns a room's objects 2 blocks (32 px) past the native screen
+  (`CreateLevelObjects` 0x0800A08C, scroll spawns 0x0800A60C/0x0800A6E8 with the column/row
+  helpers 0x0800A2B4/0x0800A460) and removes them 48 px past it (0x0803D6B4, 0x0803D80C,
+  0x0803D8AC). `object_windows()` widens both by the view's widest margin in blocks on every side
+  (the native picture slides at room edges, so either side can need all of it). The HUD's
+  offscreen-Kirby test (0x0803D938) uses the wide view's centre and size. More objects can be
+  alive at once; dense rooms are unchecked.
 - No full playthrough yet: boss rooms, water/HDMA effects and the pause menu are unchecked.
 - Online: `GbaNetplayViewPolicy` stays `supported = false` (`kamo_game.cpp`).

@@ -21,7 +21,9 @@ runtime used up to 0.1.x was retired in 0.2.x.
   1080p and 1440p exactly). The tiles are read from the room tilemaps the game keeps in memory, and
   checked every frame against the screen. At a room's edge (any side) the picture slides
   instead of showing past it; menus, maps, cutscenes and rooms narrower than the view get black bars. Enemies and
-  items in the margins are drawn too (the game's sprite screen limits move to the margins).
+  items in the margins are drawn too, and spawn outside the view rather than in it (the game's
+  sprite limits and object spawn/despawn windows grow with the view); background layers are
+  stretched over the view instead of repeated.
   The HUD stays put at the screen's edges: the phone top left, the ability, lives and health
   bottom left, the area name bottom right; the other Kirbys' icons and offscreen markers too. The in-game menu (F1 / R3) changes it too, while playing.
   Checked in the hub and the title demo levels. Still to do:
