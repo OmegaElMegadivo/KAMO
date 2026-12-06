@@ -15,7 +15,7 @@ runtime used up to 0.1.x was retired in 0.2.x.
   16:9 at the chosen size, switches shape when stretch is turned on or off from the game menu, and
   exclusive full screen keeps the desktop resolution instead of switching the monitor to 720x480
   (checked on a 1920x1080 screen; Recomp report)
-- [ ] True widescreen (beta, single player; Options > Display and sound > Picture, which also
+- [ ] True widescreen (beta, single player; Options > Picture > Picture, which also
   holds Original and Stretched): a 16:9 view whose
   margins show the room's own tiles, at four distances from 284x160 to 384x216 (farther
   shows more of the room on every side, with smaller pixels; 320x180 and 384x216 scale to
@@ -31,10 +31,14 @@ runtime used up to 0.1.x was retired in 0.2.x.
   a real playthrough, and an online view policy (#18)
 - [ ] Image filters in Options: sharp pixels, smooth, HQ2x/HQ3x/HQ4x (built; not yet checked in
   the game)
-- [ ] Graphics card choice in Options > Display and sound (dedicated by default on laptops with
+- [ ] Graphics card choice in Options > Display > Advanced (dedicated by default on laptops with
   two, integrated, or none); to be checked on a laptop with two
 - [x] Game menu (F1, Esc, a stick click) in KAMO's look and language, with the Display and sound
   options (kept for the next game) and the list of shortcuts (0.5.0)
+- [x] Options and the game menu offer the same settings, in the same groups (Display, Picture,
+  Sound): full screen mode, FPS, screen colors (vivid, GBA, GBA SP), scanlines and enhanced
+  audio are in both and kept for the next game; the game menu's separate Audio switch is gone
+  (volume 0 mutes)
 - [x] Every menu works with a gamepad or the keyboard (B / Esc goes back), and stays centred on a
   big or full-screen window (0.5.0)
 - [ ] Keyboard A = Z, B = X by default; the left stick moves; keyboard and gamepad buttons change

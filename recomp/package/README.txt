@@ -28,9 +28,13 @@ Play
 - Your progress is one save, alone and online: if you host, an online match goes on from your
   single-player game and writes its progress back (Options > Online turns that off). Saves are
   in the "saves" folder next to KAMO.exe; uninstalling asks whether to delete them.
-- Options: window size, full screen, picture (original, stretched to 16:9, or widescreen at
-  four distances: beta, single player), image filter (sharp pixels, smooth,
-  HQ2x-HQ4x), volume (10% at first), keyboard keys and online input delay.
+- Options (the same groups as the in-game menu, F1 / R3):
+  - Display: window size, full screen (windowed, borderless, exclusive), FPS.
+  - Picture: original, stretched to 16:9, or widescreen at four distances (beta, single
+    player); image filter (sharp pixels, smooth, HQ2x-HQ4x); screen colors (vivid, GBA,
+    GBA SP); scanlines.
+  - Sound: volume (10% at first), enhanced audio.
+  - Also: keyboard keys and online input delay.
 - Online problems: netplay\online.log and netplay\crash.log say what went wrong.
 
 Updates

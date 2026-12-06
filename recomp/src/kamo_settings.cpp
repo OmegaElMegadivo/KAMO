@@ -52,7 +52,11 @@ Settings load_settings(const std::filesystem::path& dir) {
         const auto key = trim(line.substr(0, eq)), value = trim(line.substr(eq + 1));
         if (key == "name") s.name = value.substr(0, 24);
         else if (key == "scale") s.scale = std::clamp(to_int(value, 3), 1, 8);
-        else if (key == "fullscreen") s.fullscreen = value == "1";
+        else if (key == "fullscreen") s.fullscreen = std::clamp(to_int(value, 0), 0, 2);
+        else if (key == "show_fps") s.show_fps = value == "1";
+        else if (key == "enhanced_audio") s.enhanced_audio = value == "1";
+        else if (key == "colors") s.colors = std::clamp(to_int(value, 0), 0, 3);
+        else if (key == "scanlines") s.scanlines = std::clamp(to_int(value, 0), 0, 3);
         else if (key == "stretch") s.stretch = value == "1";
         else if (key == "widescreen_beta") s.widescreen = value == "1";
         else if (key == "widescreen_distance") s.widescreen_distance = std::clamp(to_int(value, 0), 0, 3);
@@ -76,7 +80,11 @@ void save_settings(const std::filesystem::path& dir, const Settings& s) {
     out << "[kamo]\n"
         << "name = " << s.name << "\n"
         << "scale = " << s.scale << "\n"
-        << "fullscreen = " << (s.fullscreen ? 1 : 0) << "\n"
+        << "fullscreen = " << s.fullscreen << "\n"
+        << "show_fps = " << (s.show_fps ? 1 : 0) << "\n"
+        << "enhanced_audio = " << (s.enhanced_audio ? 1 : 0) << "\n"
+        << "colors = " << s.colors << "\n"
+        << "scanlines = " << s.scanlines << "\n"
         << "stretch = " << (s.stretch ? 1 : 0) << "\n"
         << "widescreen_beta = " << (s.widescreen ? 1 : 0) << "\n"
         << "widescreen_distance = " << s.widescreen_distance << "\n"

@@ -17,7 +17,11 @@ inline std::string utf8(const std::filesystem::path& p) {
 struct Settings {
     std::string name;          // online display name
     int scale = 3;             // window size, times the 240x160 screen
-    bool fullscreen = false;
+    int fullscreen = 0;        // 0 windowed, 1 borderless, 2 exclusive
+    bool show_fps = false;     // frames per second in a corner
+    bool enhanced_audio = false;  // the runtime's high-precision mix
+    int colors = 0;            // screen colors: 0 vivid, 1 GBA, 2 GBA SP front light, 3 GBA SP backlight
+    int scanlines = 0;         // 0 off, 1 light, 2 medium, 3 strong
     bool stretch = false;      // picture stretched over the whole window or screen, no bars
     bool widescreen = false;   // alone: a 16:9 view that shows more of each room (beta)
     int widescreen_distance = 0;  // index into kWidescreenDistances: 0 nearest, higher shows more

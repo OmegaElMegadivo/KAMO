@@ -63,6 +63,22 @@ const std::unordered_map<std::string, const char*>& spanish_texts() {
          "HQ2x-HQ4x redondean los bordes del pixel art y usan más CPU."},
         {"Sharp pixels", "Píxeles nítidos"},
         {"Picture", "Imagen"},
+        {"Screen colors", "Colores de pantalla"},
+        {"Vivid", "Vivos"},
+        {"Game Boy Advance", "Game Boy Advance"},
+        {"GBA SP (front light)", "GBA SP (luz frontal)"},
+        {"GBA SP (backlight)", "GBA SP (retroiluminada)"},
+        {"Vivid shows the game's colors as they are. The others imitate the colors of a real "
+         "console's screen.",
+         "Vivos muestra los colores del juego tal cual. Los demás imitan la pantalla de una consola real."},
+        {"Scanlines", "Líneas de escaneo"},
+        {"Light", "Suaves"},
+        {"Medium", "Medias"},
+        {"Strong", "Fuertes"},
+        {"Thin dark lines across the picture, like an old screen. They show from 2x the "
+         "game's size.",
+         "Líneas oscuras finas sobre la imagen, como en una pantalla antigua. Se ven desde el doble "
+         "del tamaño del juego."},
         {"Original", "Original"},
         {"Stretched", "Estirada"},
         {"Widescreen: near", "Panorámica cerca"},
@@ -279,7 +295,11 @@ int menu_action(const char* key) {
 void menu_changed(const char* key, int value) {
     if (!key) return;
     Settings s = load_settings(g_dir);
-    if (std::strcmp(key, RECOMP_RUNTIME_UI_KEY_FULLSCREEN) == 0) s.fullscreen = value != 0;
+    if (std::strcmp(key, RECOMP_RUNTIME_UI_KEY_FULLSCREEN) == 0) s.fullscreen = std::clamp(value, 0, 2);
+    else if (std::strcmp(key, "display.fps_readout") == 0) s.show_fps = value != 0;
+    else if (std::strcmp(key, "audio.enhanced") == 0) s.enhanced_audio = value != 0;
+    else if (std::strcmp(key, "display.colors") == 0) s.colors = std::clamp(value, 0, 3);
+    else if (std::strcmp(key, "display.scanlines") == 0) s.scanlines = std::clamp(value, 0, 3);
     else if (std::strcmp(key, RECOMP_RUNTIME_UI_KEY_WINDOW_SCALE) == 0) s.scale = std::clamp(value, 1, 6);
     else if (std::strcmp(key, RECOMP_RUNTIME_UI_KEY_VOLUME) == 0) s.volume = std::clamp(value, 0, 100);
     else if (std::strcmp(key, "display.stretch") == 0) s.stretch = value != 0;

@@ -2335,12 +2335,55 @@ void screen_options(Front& f) {
     bool changed = false;
     ImGui::BeginChild("opts", ImVec2(0, ImGui::GetContentRegionAvail().y - 70), ImGuiChildFlags_AlwaysUseWindowPadding);
     if (ImGui::BeginTabBar("tabs")) {
-        if (ImGui::BeginTabItem(T("Pantalla y sonido", "Display and sound"))) {
+        // The same three groups as the in-game menu (F1 / R3): Display, Picture, Sound.
+        if (ImGui::BeginTabItem(T("Pantalla", "Display"))) {
             focus_on_enter(f);  // opened with a gamepad: the selected tab takes the focus
             ImGui::Spacing();
             ImGui::SetNextItemWidth(320);
             changed |= ImGui::SliderInt(T("Tamaño de la ventana", "Window size"), &f.settings.scale, 1, 6, "x%d");
-            changed |= ImGui::Checkbox(T("Pantalla completa", "Full screen"), &f.settings.fullscreen);
+            {
+                const char* modes[] = {T("En ventana", "Windowed"), T("Sin bordes", "Borderless"),
+                                       T("Exclusiva", "Exclusive")};
+                ImGui::SetNextItemWidth(320);
+                changed |= ImGui::Combo(T("Pantalla completa", "Full screen"), &f.settings.fullscreen, modes,
+                                        int(std::size(modes)));
+                hint(T("Sin bordes cambia rápido de ventana. Exclusiva puede ir algo más fluida.",
+                       "Borderless switches windows quickly. Exclusive can run a little smoother."));
+            }
+            changed |= ImGui::Checkbox(T("Mostrar FPS", "Show FPS"), &f.settings.show_fps);
+            hint(T("Los fotogramas por segundo, en una esquina (online, también la conexión).",
+                   "Frames per second, in a corner (online, the connection too)."));
+            ImGui::Spacing();
+            ImGui::SeparatorText(T("Avanzado", "Advanced"));
+            {   // The graphics device (kamo_gpu.h). "Integrated" is a Windows preference.
+                struct Gpu { const char* id; const char* es; const char* en; };
+                static const Gpu kGpus[] = {
+                    {"auto", "Automática (la dedicada si hay dos)", "Automatic (the dedicated one if there are two)"},
+#if defined(_WIN32)
+                    {"integrated", "Integrada (ahorro de energía)", "Integrated (power saving)"},
+#endif
+                    {"software", "Ninguna: solo el procesador", "None: the processor only"},
+                };
+                const char* gpu_names[std::size(kGpus)];
+                int gpu = 0;
+                for (int i = 0; i < int(std::size(kGpus)); ++i) {
+                    gpu_names[i] = T(kGpus[i].es, kGpus[i].en);
+                    if (f.settings.gpu == kGpus[i].id) gpu = i;
+                }
+                ImGui::SetNextItemWidth(320);
+                if (ImGui::Combo(T("Tarjeta gráfica", "Graphics card"), &gpu, gpu_names, int(std::size(kGpus)))) {
+                    f.settings.gpu = kGpus[gpu].id;
+                    apply_gpu_choice(f.settings.gpu, true);
+                    changed = true;
+                }
+                hint(T("Se aplica al abrir KAMO de nuevo. Si el juego no llega a 60 FPS, prueba otra opción.",
+                       "Applies the next time KAMO starts. If the game stays under 60 FPS, try another choice."));
+            }
+            ImGui::EndTabItem();
+        }
+        if (ImGui::BeginTabItem(T("Imagen", "Picture"))) {
+            focus_on_enter(f);
+            ImGui::Spacing();
             {
                 // One choice for how the picture fills the screen (the same row as the in-game menu's).
                 const char* views[] = {
@@ -2369,8 +2412,6 @@ void screen_options(Front& f) {
                        "Widescreen (beta) shows more of each room; farther shows more, with smaller pixels. "
                        "Online always plays Original or Stretched."));
             }
-            ImGui::SetNextItemWidth(320);
-            changed |= ImGui::SliderInt(T("Volumen", "Volume"), &f.settings.volume, 0, 100, "%d%%");
             const ImageFilter* offered[std::size(kImageFilters)];
             const char* names[std::size(kImageFilters)];
             int count = 0, current = 0;
@@ -2387,31 +2428,36 @@ void screen_options(Front& f) {
             }
             hint(T("HQ2x-HQ4x suavizan los bordes del pixel art y usan más CPU.",
                    "HQ2x-HQ4x smooth the edges of the pixel art and use more CPU."));
-            {   // The graphics device (kamo_gpu.h). "Integrated" is a Windows preference.
-                struct Gpu { const char* id; const char* es; const char* en; };
-                static const Gpu kGpus[] = {
-                    {"auto", "Automática (la dedicada si hay dos)", "Automatic (the dedicated one if there are two)"},
-#if defined(_WIN32)
-                    {"integrated", "Integrada (ahorro de energía)", "Integrated (power saving)"},
-#endif
-                    {"software", "Ninguna: solo el procesador", "None: the processor only"},
-                };
-                const char* gpu_names[std::size(kGpus)];
-                int gpu = 0;
-                for (int i = 0; i < int(std::size(kGpus)); ++i) {
-                    gpu_names[i] = T(kGpus[i].es, kGpus[i].en);
-                    if (f.settings.gpu == kGpus[i].id) gpu = i;
-                }
-                ImGui::Spacing();
+            {
+                const char* colors[] = {T("Vivos", "Vivid"), T("Game Boy Advance", "Game Boy Advance"),
+                                        T("GBA SP (luz frontal)", "GBA SP (front light)"),
+                                        T("GBA SP (retroiluminada)", "GBA SP (backlight)")};
                 ImGui::SetNextItemWidth(320);
-                if (ImGui::Combo(T("Tarjeta gráfica", "Graphics card"), &gpu, gpu_names, int(std::size(kGpus)))) {
-                    f.settings.gpu = kGpus[gpu].id;
-                    apply_gpu_choice(f.settings.gpu, true);
-                    changed = true;
-                }
-                hint(T("Se aplica al abrir KAMO de nuevo. Si el juego no llega a 60 FPS, prueba otra opción.",
-                       "Applies the next time KAMO starts. If the game stays under 60 FPS, try another choice."));
+                changed |= ImGui::Combo(T("Colores de pantalla", "Screen colors"), &f.settings.colors, colors,
+                                        int(std::size(colors)));
+                hint(T("Vivos muestra los colores del juego tal cual. Los demás imitan la pantalla de una "
+                       "consola real.",
+                       "Vivid shows the game's colors as they are. The others imitate a real console's screen."));
+                const char* lines[] = {T("No", "Off"), T("Suaves", "Light"), T("Medias", "Medium"),
+                                       T("Fuertes", "Strong")};
+                ImGui::SetNextItemWidth(320);
+                changed |= ImGui::Combo(T("Líneas de escaneo", "Scanlines"), &f.settings.scanlines, lines,
+                                        int(std::size(lines)));
+                hint(T("Líneas oscuras finas sobre la imagen, como en una pantalla antigua. Se ven desde el "
+                       "doble del tamaño del juego.",
+                       "Thin dark lines across the picture, like an old screen. They show from 2x the game's "
+                       "size."));
             }
+            ImGui::EndTabItem();
+        }
+        if (ImGui::BeginTabItem(T("Sonido", "Sound"))) {
+            focus_on_enter(f);
+            ImGui::Spacing();
+            ImGui::SetNextItemWidth(320);
+            changed |= ImGui::SliderInt(T("Volumen", "Volume"), &f.settings.volume, 0, 100, "%d%%");
+            hint(T("A 0 no suena nada.", "At 0 there is no sound."));
+            changed |= ImGui::Checkbox(T("Sonido mejorado", "Enhanced audio"), &f.settings.enhanced_audio);
+            hint(T("Mezcla de alta precisión, sin el siseo de 8 bits.", "High-precision mix, without the 8-bit hiss."));
             ImGui::EndTabItem();
         }
         if (ImGui::BeginTabItem(T("Controles", "Controls"))) {
@@ -2802,7 +2848,25 @@ bool run_frontend(std::vector<std::string>& args, gbarecomp::RunOptions& options
     args.push_back(std::to_string(f.settings.scale));
     args.push_back("--volume");
     args.push_back(std::to_string(f.settings.volume));
-    if (f.settings.fullscreen) args.push_back("--fullscreen=1");
+    if (f.settings.fullscreen > 0) args.push_back("--fullscreen=" + std::to_string(f.settings.fullscreen));
+    // Screen colors and scanlines (the in-game menu changes them while playing).
+    static const char* const kScreens[] = {"raw", "unlit", "frontlit", "backlit"};
+    static const int kScanlineStrengths[] = {0, 25, 45, 65};  // as patch gbarecomp-0022
+    args.push_back("--screen");
+    args.push_back(kScreens[std::clamp(f.settings.colors, 0, 3)]);
+    args.push_back("--scanlines");
+    args.push_back(f.settings.scanlines > 0 ? "1" : "0");
+    if (f.settings.scanlines > 0) {
+        args.push_back("--scanline-strength");
+        args.push_back(std::to_string(kScanlineStrengths[std::clamp(f.settings.scanlines, 0, 3)]));
+    }
+    options.show_fps_by_default = f.settings.show_fps;
+    // Enhanced audio: the runtime reads it when the game starts (the in-game menu switches it live).
+#if defined(_WIN32)
+    _putenv_s("GBARECOMP_AUDIO_SHADOW", f.settings.enhanced_audio ? "1" : "0");
+#else
+    setenv("GBARECOMP_AUDIO_SHADOW", f.settings.enhanced_audio ? "1" : "0", 1);
+#endif
     if (f.settings.stretch) {
         args.push_back("--stretch");
         args.push_back("1");

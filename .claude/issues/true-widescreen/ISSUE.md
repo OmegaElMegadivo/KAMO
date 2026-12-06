@@ -1,7 +1,7 @@
 # Issue #18: true 16:9 widescreen
 
 **Status:** first version, single player only, beta (`recomp/src/kamo_widescreen.cpp`).
-Options > Display and sound > Picture (Original / Stretched / Widescreen near-farthest, one
+Options > Picture > Picture (Original / Stretched / Widescreen near-farthest, one
 choice) passes `--view-width` from `kWidescreenDistances` (284x160, 320x180, 356x200, 384x216;
 saved as `widescreen_beta` + `widescreen_distance`, with `stretch` off). The in-game menu row
 "Picture" (`display.view`, patch `gbarecomp-0021-picture-menu-row.patch` over the width plumbing

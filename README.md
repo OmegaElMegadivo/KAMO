@@ -68,7 +68,7 @@ See the [roadmap](docs/ROADMAP.md) for details.
    know works once a `gamecontrollerdb.txt` with its mapping is placed next to `KAMO.exe`.
 
 **16:9 screens.** The game was made for the GBA's 3:2 screen, so full screen on a 16:9 monitor
-leaves bars at the sides. **Options > Display and sound > Picture** (also in the in-game menu,
+leaves bars at the sides. **Options > Picture > Picture** (also in the in-game menu,
 F1 / R3) chooses how the picture fills it:
 
 - **Original** keeps the bars.
@@ -79,13 +79,19 @@ F1 / R3) chooses how the picture fills it:
   at the screen's edges. Single player only (online plays Original), and menus, maps, cutscenes
   and narrow rooms keep black bars.
 
-**Picture.** **Options > Display and sound > Image filter**: Sharp pixels (the original look),
-Smooth, or HQ2x, HQ3x and HQ4x, which round off the edges of the pixel art and use more CPU.
-Online, each player picks their own.
+**Picture.** **Options > Picture**, also in the in-game menu:
+- **Image filter:** Sharp pixels (the original look), Smooth, or HQ2x, HQ3x and HQ4x, which
+  round off the edges of the pixel art and use more CPU.
+- **Screen colors:** Vivid (the game's colors as they are), or those of a Game Boy Advance or
+  GBA SP screen.
+- **Scanlines:** off, light, medium or strong.
+
+Online, each player picks their own. Options has the same three groups as the in-game menu
+(F1 / R3): Display (window, full screen, FPS), Picture and Sound (volume, enhanced audio).
 
 **Graphics card.** The processor draws the game; the graphics card only scales the picture to the
 window. On a PC with two (most gaming laptops) KAMO asks for the dedicated one. **Options >
-Display and sound > Graphics card** shows the one in use and lets you pick the integrated one or
+Display > Advanced > Graphics card** shows the one in use and lets you pick the integrated one or
 none; a change applies the next time KAMO starts.
 
 Each time its menu opens, KAMO checks for a new version and updates itself after checking the
