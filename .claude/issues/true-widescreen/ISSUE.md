@@ -29,13 +29,23 @@ the Kirby view policy (never for netplay). `KAMO_WS_LOG=1` prints each status ch
 
 The hub room, the vertical shaft above it, the title demo levels (clouds, forest), the intro
 cutscene (bars) and a 240-pixel room (bars). Sprites that cross the native edge draw into the
-margins; the game also leaves some objects in OAM just outside the native screen, so they show.
+margins.
+
+## Objects in the margins
+
+The game spawns room objects about 32 pixels past each screen edge, but its sprite routines skip
+any sprite outside x in [-width, 240]. `recomp/game.toml` lists those six THUMB compares as
+`[[thumb_alu_immediate_override]]` (0x081561E0/E6 plain sprites, 0x0815666C/72 and
+0x0815679E/A2 affine sprites); while margins are on, `sprite_limits()` moves them to the margins.
+Without widescreen (and online) the callback is not installed and the original values are used.
+Checked with an A/B capture of the title demo: items and objects appear in the margins.
 
 ## Not done yet
 
 - HUD: it stays with the native picture, so it slides by up to 22 pixels at room edges (sprites
   such as "DEMO" too). Anchoring it needs `g_ws_bg_xy_provider` for the HUD layer and a way to
   tell HUD sprites from world sprites.
-- Objects farther out than the game's own culling distance still pop in inside the margins.
+- Objects more than about 32 pixels past the native edge do not exist yet (the game spawns them
+  there), so wider views than 284 would show them popping in.
 - No full playthrough yet: boss rooms, water/HDMA effects and the pause menu are unchecked.
 - Online: `GbaNetplayViewPolicy` stays `supported = false` (`kamo_game.cpp`).

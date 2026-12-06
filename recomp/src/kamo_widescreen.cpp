@@ -9,6 +9,7 @@
 #include "gba_bus.h"
 #include "gba_ppu.h"
 #include "runtime.h"
+#include "runtime_arm.h"
 #include "runtime_bus_bridge.h"
 
 // How the game draws a room (facts about the game's memory, see .claude/issues/true-widescreen):
@@ -66,6 +67,7 @@ struct State {
     std::uint32_t extra_left = 0;
     int last_status = -1;
     bool log = false;
+    int sprite_left = 0, sprite_right = 240;  // sprite limits the game uses while margins are on
 } g;
 
 int floor_div(int value, int d) { return value >= 0 ? value / d : -((-value + d - 1) / d); }
@@ -157,6 +159,24 @@ void prepare_layer(gba::GbaBus& bus, const std::uint8_t* io, const std::uint8_t*
     out.ready = compared > 0 && matched * 100 >= compared * kMinMatchPercent;
 }
 
+// The game's sprite routines skip a sprite unless x + width >= 0 and x <= 240 (game.toml lists
+// the exact compares). Objects already exist a little past the screen, so with margins on the
+// limits move out to the margins and those objects are drawn there instead of popping in.
+int sprite_limits(std::uint32_t pc, std::uint32_t original, std::uint32_t* out) {
+    if (!g.room) return 0;
+    switch (pc) {
+    case 0x081561E0: case 0x0815666C: case 0x0815679E:
+        if (original != 0) return 0;
+        *out = static_cast<std::uint32_t>(g.sprite_left);
+        return 1;
+    case 0x081561E6: case 0x08156672: case 0x081567A2:
+        if (original != 240) return 0;
+        *out = static_cast<std::uint32_t>(g.sprite_right);
+        return 1;
+    }
+    return 0;
+}
+
 int tile_provider(int bg, int hw_x, int screen_y, std::uint16_t* entry) {
     if (!g.room || bg < 0 || bg > 3 || !g.layers[bg].ready) return gba::kWsTilemapUnavailable;
     const Layer& l = g.layers[bg];
@@ -168,6 +188,7 @@ void install(std::uint32_t extra_left, std::uint32_t) {
     g.extra_left = extra_left;
     g.log = std::getenv("KAMO_WS_LOG") != nullptr;
     gba::g_ws_tilemap_provider = tile_provider;
+    g_runtime_thumb_alu_imm_override = sprite_limits;
     gba::publish_read_only_wide_bg_providers(nullptr, true);
     gba::g_ws_authored_margin_layers = 1;
     gba::g_ws_pillarbox = 1;  // until the first room is verified
@@ -216,6 +237,10 @@ void frame(const gbarecomp::ExtendedViewFrameInfo* info) {
         }
     }
     gba::g_ws_native_view_left = view_left;
+    if (g.room) {
+        g.sprite_left = -view_left;
+        g.sprite_right = static_cast<int>(info->view_width) - view_left;
+    }
     gba::g_ws_pillarbox = g.room ? 0 : 1;
     if (g.log && status != g.last_status) {
         std::fprintf(stderr, "[kamo:widescreen] frame=%llu %s bg0=%d bg2=%d bg3=%d\n",

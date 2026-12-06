@@ -6095,3 +6095,31 @@ note = "data pointer target"
 addr = 0x08E808F6
 mode = "thumb"
 note = "data pointer target"
+
+# True widescreen (recomp/src/kamo_widescreen.cpp): the sprite routines skip any sprite outside
+# x in [-width, 240]. With widescreen margins on, KAMO moves those two limits to the margins so
+# objects already alive just off the native screen are drawn there. Without the callback (and
+# always online) the original immediates are used.
+[[thumb_alu_immediate_override]]
+addr = 0x081561E0
+note = "sprite draw: x + width >= 0 (left screen limit)"
+
+[[thumb_alu_immediate_override]]
+addr = 0x081561E6
+note = "sprite draw: x <= 240 (right screen limit)"
+
+[[thumb_alu_immediate_override]]
+addr = 0x0815666C
+note = "affine sprite draw: x + width >= 0 (left screen limit)"
+
+[[thumb_alu_immediate_override]]
+addr = 0x08156672
+note = "affine sprite draw: x <= 240 (right screen limit)"
+
+[[thumb_alu_immediate_override]]
+addr = 0x0815679E
+note = "affine sprite part: x + width >= 0 (left screen limit)"
+
+[[thumb_alu_immediate_override]]
+addr = 0x081567A2
+note = "affine sprite part: x <= 240 (right screen limit)"
