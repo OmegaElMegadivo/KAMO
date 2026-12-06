@@ -39,6 +39,7 @@
 #include "kamo_kirby.h"
 #include "kamo_settings.h"
 #include "kamo_update.h"
+#include "kamo_widescreen.h"
 
 #define STB_IMAGE_STATIC
 #define STB_IMAGE_IMPLEMENTATION
@@ -2361,6 +2362,16 @@ void screen_options(Front& f) {
                                         "window, the window becomes 16:9 at the chosen size, and you can drag its edges "
                                         "to any shape."));
             ImGui::PopTextWrapPos();
+            changed |= ImGui::Checkbox(T("Panorámica real (16:9, beta)", "True widescreen (16:9, beta)"),
+                                       &f.settings.widescreen);
+            ImGui::PushTextWrapPos(0);
+            ImGui::TextDisabled("%s", T("Solo al jugar solo. Muestra más de cada sala a los lados, con el propio "
+                                        "escenario del juego. Menús, mapas, cinemáticas y salas estrechas se ven con "
+                                        "franjas negras. En línea se juega siempre en 3:2.",
+                                        "Single player only. Shows more of each room at the sides, with the game's "
+                                        "own scenery. Menus, maps, cutscenes and narrow rooms show black bars. Online "
+                                        "games always stay 3:2."));
+            ImGui::PopTextWrapPos();
             ImGui::SetNextItemWidth(320);
             changed |= ImGui::SliderInt(T("Volumen", "Volume"), &f.settings.volume, 0, 100, "%d%%");
             const ImageFilter* offered[std::size(kImageFilters)];
@@ -2849,6 +2860,12 @@ bool run_frontend(std::vector<std::string>& args, gbarecomp::RunOptions& options
     if (f.settings.stretch) {
         args.push_back("--stretch");
         args.push_back("1");
+    }
+    // Single player only: online matches never get a wider view.
+    const bool online = options.netplay && options.netplay->enabled;
+    if (f.settings.widescreen && !online) {
+        args.push_back("--view-width");
+        args.push_back(std::to_string(kWidescreenWidth));
     }
     // Alone, the game window can be reshaped only with Stretch on (online windows always can).
     options.freely_resizable_window = f.settings.stretch;

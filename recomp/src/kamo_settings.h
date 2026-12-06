@@ -19,6 +19,7 @@ struct Settings {
     int scale = 3;             // window size, times the 240x160 screen
     bool fullscreen = false;
     bool stretch = false;      // picture stretched over the whole window or screen, no bars
+    bool widescreen = false;   // alone: a 16:9 view that shows more of each room (beta)
     int volume = 100;          // 0..100
     std::string filter = "nearest";  // image filter: nearest, smooth, hq2x, hq3x or hq4x
     std::string gpu = "auto";  // graphics device: auto, integrated or software (kamo_gpu.h)

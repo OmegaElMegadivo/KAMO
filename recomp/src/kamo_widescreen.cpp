@@ -1,0 +1,238 @@
+#include "kamo_widescreen.h"
+
+#include <algorithm>
+#include <array>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+
+#include "gba_bus.h"
+#include "gba_ppu.h"
+#include "runtime.h"
+#include "runtime_bus_bridge.h"
+
+// How the game draws a room (facts about the game's memory, see .claude/issues/true-widescreen):
+// each player's level state holds three background descriptors, one per room layer. A layer
+// whose map is larger than the screen is drawn in "window" mode: at every VBlank the game copies
+// the 31x21 tiles around the camera from the layer's full tilemap into a fixed spot of the
+// hardware map, keeps only the fine scroll (0-7) in the scroll register, and records the scroll
+// it copied for. That record lets us read any tile left or right of the 240-pixel screen from the
+// same full tilemap, so the margins show what the game would have drawn there.
+// The addresses and layouts below were looked up in the public katam decompilation project
+// (reference only, no code taken) and are checked against the screen every frame.
+
+namespace kamo {
+namespace {
+
+// Level state of each player (0x668 bytes) and the local player's index, in EWRAM.
+constexpr std::uint32_t kLevelInfo = 0x02023530;
+constexpr std::uint32_t kLevelInfoSize = 0x668;
+constexpr std::uint32_t kLocalPlayerId = 0x0203AD3C;
+// Inside a level state.
+constexpr std::uint32_t kRoomBackgrounds = 0xC0;  // three background descriptors, 0x40 bytes each
+constexpr std::uint32_t kBackgroundSize = 0x40;
+constexpr std::uint32_t kCurrentRoom = 0x5F8;     // 0xFFFF: no room
+// Inside a background descriptor.
+constexpr std::uint32_t kBgTilemapVram = 0x0C;    // hardware map the layer is copied to
+constexpr std::uint32_t kBgSource = 0x10;         // the layer's full tilemap
+constexpr std::uint32_t kBgWidth = 0x14;          // full tilemap size, in tiles
+constexpr std::uint32_t kBgHeight = 0x16;
+constexpr std::uint32_t kBgSourceX = 0x1E;        // first tile copied, in the full tilemap
+constexpr std::uint32_t kBgSourceY = 0x20;
+constexpr std::uint32_t kBgDestX = 0x22;          // where it goes, in the hardware map
+constexpr std::uint32_t kBgDestY = 0x24;
+constexpr std::uint32_t kBgFlags = 0x2E;          // bits 0-1: hardware BG; 0x20: window mode
+constexpr std::uint32_t kBgCopiedScrollX = 0x34;  // the scroll the hardware map was copied for
+constexpr std::uint32_t kBgCopiedScrollY = 0x36;
+
+constexpr unsigned kFlagWindow = 0x20;
+constexpr unsigned kFlagUnsupported = 0x40 | 0x80 | 0x100;  // block maps and flipped copies
+
+// A margin layer is used only when this share of its on-screen tiles matches the hardware map.
+constexpr int kMinMatchPercent = 95;
+
+struct Layer {
+    bool ready = false;
+    const std::uint8_t* map = nullptr;  // full tilemap, host memory
+    int width = 0, height = 0;          // in tiles
+    int origin_x = 0, origin_y = 0;     // full-tilemap tile under hardware tile (0, 0) of the screen
+    int hofs = 0, vofs = 0;             // scroll registers this frame
+    bool mirror = false;                // a one-screen picture: continue it mirrored, not repeated
+};
+
+struct State {
+    std::array<Layer, 4> layers;
+    bool room = false;  // the room's main layer verified: margins on
+    std::uint32_t extra_left = 0;
+    int last_status = -1;
+    bool log = false;
+} g;
+
+int floor_div(int value, int d) { return value >= 0 ? value / d : -((-value + d - 1) / d); }
+int wrap(int value, int m) { return (value % m + m) % m; }
+unsigned u16_at(const std::uint8_t* p) { return p[0] | (unsigned(p[1]) << 8); }
+std::uint32_t u32_at(const std::uint8_t* p) { return u16_at(p) | (std::uint32_t(u16_at(p + 2)) << 16); }
+
+// Host pointer to `bytes` bytes of guest memory at `addr`, or null.
+const std::uint8_t* guest(gba::GbaBus& bus, std::uint32_t addr, std::uint32_t bytes) {
+    auto inside = [&](std::uint32_t base, std::size_t size) {
+        return addr >= base && addr - base <= size && bytes <= size - (addr - base);
+    };
+    if (inside(0x02000000, 0x40000)) return bus.ewram_ptr() + (addr - 0x02000000);
+    if (inside(0x03000000, 0x8000)) return bus.iwram_ptr() + (addr - 0x03000000);
+    if (bus.rom_ptr() && inside(0x08000000, bus.rom_size())) return bus.rom_ptr() + (addr - 0x08000000);
+    const auto vram = bus.vram_read_view();
+    if (inside(0x06000000, vram.size())) return vram.data() + (addr - 0x06000000);
+    return nullptr;
+}
+
+std::uint16_t source_entry(const Layer& l, int tile_x, int tile_y) {
+    const int x = wrap(l.origin_x + tile_x, l.width), y = wrap(l.origin_y + tile_y, l.height);
+    return static_cast<std::uint16_t>(u16_at(l.map + (std::size_t(y) * l.width + x) * 2));
+}
+
+// The entry a margin shows. A one-screen picture is not drawn to repeat, so its right edge next to
+// its left edge leaves a seam: past either edge it continues as its own mirror image instead.
+std::uint16_t margin_entry(const Layer& l, int tile_x, int tile_y) {
+    if (!l.mirror) return source_entry(l, tile_x, tile_y);
+    const int x = l.origin_x + tile_x;
+    if (x >= 0 && x < l.width) return source_entry(l, tile_x, tile_y);
+    const int period = 2 * l.width, m = wrap(x, period);
+    const int mirrored = m < l.width ? m : period - 1 - m;
+    return static_cast<std::uint16_t>(source_entry(l, mirrored - l.origin_x, tile_y) ^ (m < l.width ? 0 : 0x400));
+}
+
+// The hardware map entry of text BG `bg` at hardware tile (x, y).
+std::uint16_t hardware_entry(const std::uint8_t* io, const std::uint8_t* vram, int bg, int x, int y) {
+    const unsigned cnt = u16_at(io + 0x08 + bg * 2);
+    const unsigned size = cnt >> 14;
+    const int wide = (size & 1) ? 64 : 32, tall = (size & 2) ? 64 : 32;
+    x = wrap(x, wide);
+    y = wrap(y, tall);
+    const unsigned block = (x >> 5) + (y >> 5) * (wide / 32);
+    const unsigned off = ((cnt >> 8) & 31) * 0x800 + block * 0x800 + ((y & 31) * 32 + (x & 31)) * 2;
+    return off + 1 < 0x10000 ? static_cast<std::uint16_t>(u16_at(vram + off)) : 0;
+}
+
+// Reads one room layer and checks it against what is on screen. Leaves `out` not ready when the
+// descriptor is not a window-mode copy into this hardware BG, or when the screen disagrees.
+void prepare_layer(gba::GbaBus& bus, const std::uint8_t* io, const std::uint8_t* d, int bg, Layer& out) {
+    out = Layer{};
+    const unsigned flags = u16_at(d + kBgFlags);
+    if ((flags & 3) != unsigned(bg) || (flags & kFlagUnsupported)) return;
+    const unsigned cnt = u16_at(io + 0x08 + bg * 2);
+    if (cnt & 0x80) return;  // 256-colour maps are not used by rooms
+    if (u32_at(d + kBgTilemapVram) != 0x06000000u + ((cnt >> 8) & 31) * 0x800) return;
+    const int width = u16_at(d + kBgWidth), height = u16_at(d + kBgHeight);
+    if (width < 1 || height < 1 || width > 1024 || height > 1024) return;
+    const auto* map = guest(bus, u32_at(d + kBgSource), std::uint32_t(width) * height * 2);
+    if (!map) return;
+    out.map = map;
+    out.width = width;
+    out.height = height;
+    // A window-mode layer moves its copy with the camera; any other layer is copied whole once and
+    // scrolled by the hardware, so its scroll is all in the register and repeats every map width.
+    out.origin_x = int(u16_at(d + kBgSourceX)) - int(u16_at(d + kBgDestX));
+    out.origin_y = int(u16_at(d + kBgSourceY)) - int(u16_at(d + kBgDestY));
+    if (flags & kFlagWindow) {
+        out.origin_x += int(u16_at(d + kBgCopiedScrollX)) / 8;
+        out.origin_y += int(u16_at(d + kBgCopiedScrollY)) / 8;
+    } else {
+        out.mirror = width * 8 <= int(gba::GbaPpu::kScreenWidth);
+    }
+    out.hofs = u16_at(io + 0x10 + bg * 4) & 0x1FF;
+    out.vofs = u16_at(io + 0x12 + bg * 4) & 0x1FF;
+
+    // Every on-screen tile of three rows must come from the same place we will read the margins
+    // from. This also rejects scenes that reuse the layer for something else (menus, the map).
+    const auto* vram = bus.vram_read_view().data();
+    int compared = 0, matched = 0;
+    for (int row : {0, 9, 19}) {
+        const int ty = floor_div(row * 8 + out.vofs, 8);
+        for (int tx = floor_div(out.hofs, 8), end = floor_div(239 + out.hofs, 8); tx <= end; ++tx) {
+            ++compared;
+            matched += source_entry(out, tx, ty) == hardware_entry(io, vram, bg, tx, ty);
+        }
+    }
+    out.ready = compared > 0 && matched * 100 >= compared * kMinMatchPercent;
+}
+
+int tile_provider(int bg, int hw_x, int screen_y, std::uint16_t* entry) {
+    if (!g.room || bg < 0 || bg > 3 || !g.layers[bg].ready) return gba::kWsTilemapUnavailable;
+    const Layer& l = g.layers[bg];
+    *entry = margin_entry(l, floor_div(hw_x + l.hofs, 8), floor_div(screen_y + l.vofs, 8));
+    return gba::kWsTilemapReplace;
+}
+
+void install(std::uint32_t extra_left, std::uint32_t) {
+    g.extra_left = extra_left;
+    g.log = std::getenv("KAMO_WS_LOG") != nullptr;
+    gba::g_ws_tilemap_provider = tile_provider;
+    gba::publish_read_only_wide_bg_providers(nullptr, true);
+    gba::g_ws_authored_margin_layers = 1;
+    gba::g_ws_pillarbox = 1;  // until the first room is verified
+    gba::g_ws_native_view_left = static_cast<int>(extra_left);
+}
+
+void frame(const gbarecomp::ExtendedViewFrameInfo* info) {
+    auto* bus = gbarecomp::active_bus();
+    g.room = false;
+    for (auto& l : g.layers) l = Layer{};
+    int status = 0;  // 0 no room, 1 room too narrow, 2 margins on
+    int view_left = static_cast<int>(g.extra_left);
+    if (bus && info && info->io && info->view_width > gba::GbaPpu::kScreenWidth) {
+        const std::uint8_t* ewram = bus->ewram_ptr();
+        const unsigned player = ewram[kLocalPlayerId - 0x02000000] & 3;
+        const std::uint8_t* level = ewram + (kLevelInfo - 0x02000000) + player * kLevelInfoSize;
+        const unsigned dispcnt = u16_at(info->io);
+        // The second descriptor is the room itself (the others are its backgrounds); without it
+        // verified there is nothing authentic to widen.
+        const int room_bg = u16_at(level + kRoomBackgrounds + kBackgroundSize + kBgFlags) & 3;
+        if (u16_at(level + kCurrentRoom) != 0xFFFF && (dispcnt & 7) == 0 && !(dispcnt & 0x80)) {
+            for (int i = 0; i < 3; ++i) {
+                const std::uint8_t* d = level + kRoomBackgrounds + i * kBackgroundSize;
+                const int bg = u16_at(d + kBgFlags) & 3;
+                if (dispcnt & (0x100u << bg)) prepare_layer(*bus, info->io, d, bg, g.layers[bg]);
+            }
+        }
+        const Layer& main = g.layers[room_bg];
+        if (main.ready) {
+            const int view = static_cast<int>(info->view_width);
+            const int room_width = main.width * 8;
+            if (room_width >= view) {
+                // Where the screen's left edge is in the room, then keep the wide view inside it:
+                // at the room's edges the native picture slides over instead of showing past them.
+                const int camera = main.origin_x * 8 + main.hofs;
+                const int lo = std::max(0, camera + view - room_width);
+                const int hi = std::min(camera, view - static_cast<int>(gba::GbaPpu::kScreenWidth));
+                if (lo <= hi) {
+                    view_left = std::clamp(view_left, lo, hi);
+                    g.room = true;
+                    status = 2;
+                }
+            } else {
+                status = 1;
+            }
+        }
+    }
+    gba::g_ws_native_view_left = view_left;
+    gba::g_ws_pillarbox = g.room ? 0 : 1;
+    if (g.log && status != g.last_status) {
+        std::fprintf(stderr, "[kamo:widescreen] frame=%llu %s bg0=%d bg2=%d bg3=%d\n",
+                     info ? static_cast<unsigned long long>(info->frame_count) : 0ull,
+                     status == 2 ? "room: margins on" : status == 1 ? "room narrower than the view: bars"
+                                                                    : "no verified room: bars",
+                     g.layers[0].ready, g.layers[2].ready, g.layers[3].ready);
+    }
+    g.last_status = status;
+}
+
+}  // namespace
+
+void configure_widescreen(gbarecomp::RunOptions& options) {
+    options.max_view_width = kWidescreenWidth;
+    options.extended_view_init = install;
+    options.extended_view_frame = frame;
+}
+
+}  // namespace kamo

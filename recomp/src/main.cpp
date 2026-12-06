@@ -36,6 +36,7 @@
 #include "kamo_gpu.h"
 #include "kamo_settings.h"
 #include "kamo_update.h"
+#include "kamo_widescreen.h"
 #include "player_config.h"
 #include "runtime.h"
 
@@ -312,6 +313,10 @@ int main(int argc, char** argv) {
 
     use_saves_folder(args, dir);
     kamo::setup_game_menu(options, dir);
+    // Alone, --view-width 284 (Options > True widescreen) widens the view; online stays native.
+    // Without the flag nothing is installed, so the normal picture runs exactly as before.
+    if (!netplay->enabled && std::find(args.begin(), args.end(), "--view-width") != args.end())
+        kamo::configure_widescreen(options);
     std::vector<char*> kept;
     kept.reserve(args.size() + 1);
     for (auto& a : args) kept.push_back(a.data());

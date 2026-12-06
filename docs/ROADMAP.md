@@ -15,8 +15,12 @@ runtime used up to 0.1.x was retired in 0.2.x.
   16:9 at the chosen size, switches shape when stretch is turned on or off from the game menu, and
   exclusive full screen keeps the desktop resolution instead of switching the monitor to 720x480
   (checked on a 1920x1080 screen; Recomp report)
-- [ ] True widescreen: more of each level visible on a 16:9 screen (needs a Kirby view policy for
-  GBARecomp's wider view)
+- [ ] True widescreen (beta, single player; Options > Display and sound): a 284x160 view whose
+  sides show the room's own tiles, read from the room tilemaps the game keeps in memory, and
+  checked every frame against the screen. At a room's edge the picture slides instead of showing
+  past it; menus, maps, cutscenes and rooms narrower than the view get black bars. Checked in the
+  hub and the title demo levels. Still to do: anchor the HUD to the screen edges, extend the
+  game's object culling to the margins, a real playthrough, and an online view policy (#18)
 - [ ] Image filters in Options: sharp pixels, smooth, HQ2x/HQ3x/HQ4x (built; not yet checked in
   the game)
 - [ ] Graphics card choice in Options > Display and sound (dedicated by default on laptops with

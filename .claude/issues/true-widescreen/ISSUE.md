@@ -1,52 +1,41 @@
-# Issue #18, still open: true 16:9 widescreen
+# Issue #18: true 16:9 widescreen
 
-**Status:** not started. #18 so far got **Stretch to fill the screen**
-(`recomp/patches/gbarecomp-0006-stretch-to-fill.patch`): presentation only, the 240x160 picture
-is stretched, nothing more of the level is shown. True widescreen means a wider logical view
-(about 284x160 for 16:9) with real game content in the margins.
+**Status:** first version, single player only, beta (`recomp/src/kamo_widescreen.cpp`).
+Options > Display and sound > True widescreen passes `--view-width 284`; `main.cpp` then installs
+the Kirby view policy (never for netplay). `KAMO_WS_LOG=1` prints each status change.
 
-## What GBARecomp already provides (mechanism only)
+## How it works
 
-- **Opt-in:** `RunOptions::max_view_width` (fixed `--view-width`), `max_resize_view_width` +
-  `resize_driven_view` (width follows the window), `extended_view_init` / `extended_view_frame`
-  (per-game hooks) in `src/runtime/runtime.h`; ceiling resolved by `resolve_view_geometry()` in
-  `src/runtime/view_config.h`. KAMO sets none of them, so every request clamps to 240.
-- **PPU margin providers** in `src/gba/gba_ppu.h`: `g_ws_tilemap_provider`,
-  `g_ws_obj_margin_provider`, `g_ws_obj_attr_x_provider`, `g_ws_window_x_provider`,
-  `g_ws_obj_native_clip`, `g_ws_pillarbox` / `_left` / `_right`. Wide frames are never serialized
-  (snapshots crop the native centre), so this stays presentation-only.
-- **Online:** `GbaNetplayViewPolicy` (`src/runtime/multiplayer_view.h`); each peer's private
-  presentation mirror scopes the provider globals (`multiplayer_view.cpp`). KAMO leaves it at
-  `supported = false` (`recomp/src/kamo_game.cpp`), so `--netplay-view 16:9` is refused.
-- **Example policy:** Pokémon gen3, `src/presentation/gen3/adaptive_view_plugin.cpp` and the
-  `field_view` / `object_view` / `ui_view` files next to it.
-- **Rule** (`ENHANCEMENTS.md`, section 3): each game owns camera, tile streaming, spawn and
-  culling policy; "unsupported scenes must pillarbox rather than expose stale VRAM".
+- The game's level state per player is `gCurLevelInfo[4]` at `0x02023530` (0x668 bytes each);
+  the local player is the byte at `0x0203AD3C`. Offset `0xC0` holds three 0x40-byte background
+  descriptors (one per room layer); `0x5F8` is the current room (`0xFFFF` = none).
+- Descriptor fields used: `+0x0C` hardware map address, `+0x10` full tilemap, `+0x14/16` its
+  size in tiles, `+0x1E/20` source origin, `+0x22/24` destination origin, `+0x2E` flags (bits
+  0-1 hardware BG, `0x20` window mode, `0x40/0x80/0x100` unsupported), `+0x34/36` the scroll the
+  hardware map was last copied for (set at VBlank, so it matches what is on screen).
+- Window-mode layers (the room, BG3) copy the 31x21 tiles around the camera every VBlank; the
+  margins read the same full tilemap at the neighbouring tiles. Whole-map layers (backgrounds)
+  repeat at their map width; a one-screen picture (30 tiles wide or less) is mirrored instead,
+  so it continues without a seam.
+- Every frame each layer is checked against the hardware map (three rows of on-screen tiles,
+  95% must match). Only verified layers fill the margins; without a verified BG3 the margins are
+  black. That also covers menus, the map, cutscenes and sub-games.
+- The native picture is placed with `g_ws_native_view_left` so the wide view stays inside the
+  room: at a room's edge the picture slides over. Rooms narrower than 284 pixels get bars.
+- The addresses come from the public katam decompilation (no licence; read as reference only,
+  approved by the maintainer, no code copied).
 
-## Why it cannot just be switched on
+## Checked (captures, 2026-12-06)
 
-Without a Kirby policy the margins show wrapped hardware tilemap columns (stale VRAM) and
-sprites the game parks off screen (x >= 240 or < 0), but not the objects the game culls beyond
-its 240-pixel view; the HUD stays in the middle. Menus, the map, cutscenes and the sub-games
-would need pillarboxing.
+The hub room, the vertical shaft above it, the title demo levels (clouds, forest), the intro
+cutscene (bars) and a 240-pixel room (bars). Sprites that cross the native edge draw into the
+margins; the game also leaves some objects in OAM just outside the native screen, so they show.
 
-## What a Kirby view policy needs (all from the player's own ROM, nothing committed)
+## Not done yet
 
-1. Margin background tiles from the room data (tile streaming), and the camera clamped at room
-   edges.
-2. Objects: either extend the game's culling window or accept enemies appearing at the native
-   edge; sprite X in the margins through `g_ws_obj_attr_x_provider`.
-3. HUD placement, and a scene test that pillarboxes everything that is not a playable room.
-4. KAMO: opt in through `RunOptions` (`recomp/src/main.cpp`) and the netplay view policy
-   (`kamo_game.cpp`); name tags map X with `rect.width / 240` (`kamo_kirby.cpp`) and would need
-   the view width and margins; a view choice in Options.
-
-## Useful with a ROM
-
-- Raw margins, development only: `GBARECOMP_WS_WIP=1`, then
-  `KAMO.exe --rom <rom> --view-width 284` (lifts the 240 ceiling for single player).
-- Once a policy exists, online determinism: wide peers must end with the same state as native
-  ones (`tests/link/view_game_probe.cpp`, `tests/link/view_network_loopback.py --widths 240,284`;
-  today KAMO's probe refuses widths above 240).
-- Consulting a public decompilation of the game needs the maintainer's approval and a licence
-  check first.
+- HUD: it stays with the native picture, so it slides by up to 22 pixels at room edges (sprites
+  such as "DEMO" too). Anchoring it needs `g_ws_bg_xy_provider` for the HUD layer and a way to
+  tell HUD sprites from world sprites.
+- Objects farther out than the game's own culling distance still pop in inside the margins.
+- No full playthrough yet: boss rooms, water/HDMA effects and the pause menu are unchecked.
+- Online: `GbaNetplayViewPolicy` stays `supported = false` (`kamo_game.cpp`).

@@ -70,7 +70,9 @@ See the [roadmap](docs/ROADMAP.md) for details.
 **16:9 screens.** The game was made for the GBA's 3:2 screen, so full screen on a 16:9 monitor
 leaves bars at the sides. **Options > Display and sound > Stretch to fill the screen** removes
 them, alone and online (each player chooses for their own screen): the picture gets wider and
-shows no more of the level.
+shows no more of the level. **True widescreen (beta)**, next to it, shows more of each room at
+the sides instead, with the game's own scenery; it works in single player only, and menus,
+maps, cutscenes and narrow rooms keep black bars.
 
 **Picture.** **Options > Display and sound > Image filter**: Sharp pixels (the original look),
 Smooth, or HQ2x, HQ3x and HQ4x, which round off the edges of the pixel art and use more CPU.
