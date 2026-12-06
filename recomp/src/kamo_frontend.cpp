@@ -22,6 +22,7 @@
 #include <SDL_opengl.h>
 
 #include "imgui.h"
+#include "imgui_internal.h"  // ClearActiveID, ClosePopupToLevel: the gamepad keyboard
 #include "imgui_impl_opengl3.h"
 #include "imgui_impl_sdl2.h"
 #include "tinyfiledialogs.h"
@@ -296,6 +297,118 @@ bool back_button(const char* label, float width) {
     return pressed;
 }
 
+// ---- typing with a gamepad --------------------------------------------------------------
+// A gamepad cannot type, so a text field chosen with one (A on the field) opens an on-screen
+// keyboard instead: the d-pad or the left stick moves over the keys, A types, X deletes, Y adds a
+// space, LB switches capitals, Start is Done and B cancels. The keyboard and the mouse type in
+// the field as before. The keyboard is a modal popup drawn by the field itself, so it works in
+// popups too (a private room's password).
+bool g_pad_input = false;  // the last input came from a gamepad (not the keyboard or the mouse)
+
+struct PadKeyboard {
+    char* target = nullptr;  // the buffer of the field being typed into, while the keyboard is open
+    std::size_t size = 0;
+    bool password = false;
+    bool shift = false;
+    std::string text;        // what is typed so far; the field gets it on Done
+    int drawn_frame = -1;    // the last frame the field drew the keyboard
+} g_pad_keyboard;
+
+// The keyboard's keys and buttons. True when Done was chosen this frame.
+bool draw_pad_keyboard(const char* title) {
+    PadKeyboard& k = g_pad_keyboard;
+    bool done = false, cancel = false;
+    const auto type = [&](char c) {
+        if (k.text.size() + 1 < k.size) k.text.push_back(c);
+    };
+    const auto erase = [&] { if (!k.text.empty()) k.text.pop_back(); };
+    if (title && title[0]) ImGui::TextUnformatted(title);
+    {   // the text so far, with a caret
+        const std::string shown = (k.password ? std::string(k.text.size(), '*') : k.text) + "_";
+        ImGui::PushStyleColor(ImGuiCol_FrameBg, kSoft);
+        ImGui::BeginChild("##typed", ImVec2(11 * 50.0f, ImGui::GetFrameHeight() + 8), ImGuiChildFlags_FrameStyle);
+        ImGui::TextUnformatted(shown.c_str());
+        ImGui::EndChild();
+        ImGui::PopStyleColor();
+    }
+    static const char* const kRows[] = {"1234567890", "qwertyuiop", "asdfghjkl-", "zxcvbnm._@", ":/!?#&+'()"};
+    const ImVec2 key(46, 40);
+    for (int r = 0; r < int(std::size(kRows)); ++r) {
+        for (int i = 0; kRows[r][i]; ++i) {
+            char c = kRows[r][i];
+            if (k.shift && c >= 'a' && c <= 'z') c = static_cast<char>(c - 'a' + 'A');
+            const char label[2] = {c, 0};
+            if (i) ImGui::SameLine();
+            ImGui::PushID(r * 16 + i);
+            if (r == 0 && i == 0 && ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
+            if (ImGui::Button(label, key)) type(c);
+            ImGui::PopID();
+        }
+    }
+    ImGui::Spacing();
+    if (soft_button(k.shift ? T("abc", "abc") : T("ABC", "ABC"), 90)) k.shift = !k.shift;
+    ImGui::SameLine();
+    if (soft_button(T("Espacio", "Space"), 140)) type(' ');
+    ImGui::SameLine();
+    if (soft_button(T("Borrar", "Delete"), 100)) erase();
+    ImGui::SameLine();
+    if (ImGui::Button(T("Listo", "Done"), ImVec2(100, 0))) done = true;
+    ImGui::SameLine();
+    if (soft_button(T("Cancelar", "Cancel"), 100)) cancel = true;
+    ImGui::TextDisabled("%s", T("A: escribir   X: borrar   Y: espacio   LB: mayúsculas   Start: listo   B: cancelar",
+                                "A: type   X: delete   Y: space   LB: capitals   Start: done   B: cancel"));
+    // Gamepad shortcuts (not repeated while held, except delete).
+    if (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceLeft, true)) erase();
+    if (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceUp, false)) type(' ');
+    if (ImGui::IsKeyPressed(ImGuiKey_GamepadL1, false)) k.shift = !k.shift;
+    if (ImGui::IsKeyPressed(ImGuiKey_GamepadStart, false)) done = true;
+    if (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false)) cancel = true;
+    if (done) std::snprintf(k.target, k.size, "%s", k.text.c_str());
+    if (done || cancel) {
+        k.target = nullptr;
+        ImGui::CloseCurrentPopup();
+    }
+    return done;
+}
+
+// ImGui::InputText(WithHint) that a gamepad can type into (see above). Returns what InputText
+// returns, and true when the on-screen keyboard's Done set a new text.
+bool text_field(const char* id, const char* hint, char* buf, std::size_t size, ImGuiInputTextFlags flags = 0,
+                const char* title = nullptr) {
+    bool result = hint ? ImGui::InputTextWithHint(id, hint, buf, size, flags) : ImGui::InputText(id, buf, size, flags);
+    ImGui::PushID(id);
+    if (ImGui::IsItemActivated() && g_pad_input) {
+        ImGui::ClearActiveID();  // no text cursor in the field: the keyboard types
+        PadKeyboard& k = g_pad_keyboard;
+        k.target = buf;
+        k.size = size;
+        k.password = (flags & ImGuiInputTextFlags_Password) != 0;
+        k.shift = false;
+        k.text = buf;
+        ImGui::OpenPopup("##pad-keyboard");
+    }
+    if (g_pad_keyboard.target == buf) {
+        g_pad_keyboard.drawn_frame = ImGui::GetFrameCount();
+        ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+        if (ImGui::BeginPopupModal("##pad-keyboard", nullptr,
+                                   ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoTitleBar)) {
+            if (draw_pad_keyboard(title ? title : hint)) result = true;
+            ImGui::EndPopup();
+        }
+    }
+    ImGui::PopID();
+    return result;
+}
+
+// Before each frame: a keyboard whose field is gone (its screen changed under it) is closed, so an
+// unseen modal never blocks the menu.
+void drop_lost_pad_keyboard() {
+    PadKeyboard& k = g_pad_keyboard;
+    if (!k.target || k.drawn_frame >= ImGui::GetFrameCount() - 1) return;
+    k.target = nullptr;
+    ImGui::ClosePopupToLevel(0, true);
+}
+
 // A gold pixel edge with a plum drop shadow around the panel (child window) just ended.
 void panel_border() {
     if (!g_plate) return;
@@ -408,6 +521,9 @@ struct Front {
     bool start_game = false;
     bool quit = false;
     int capture_key = -1;       // index into keys while waiting for a key press
+    int capture_pad = -1;       // index into kPadButtons while waiting for a gamepad button
+    bool pad_release_wait = false;  // a gamepad button was just taken: no navigation until released
+    std::string pad[kPadButtonCount];  // gamepad source of each kPadButtons entry (input.ini)
 
     // online
     const RecompLauncherCNetplayCallbacks* np = nullptr;
@@ -1322,7 +1438,7 @@ void screen_online(Front& f) {
         ImGui::TextUnformatted(T("Jugando como", "Playing as"));
         ImGui::SameLine();
         ImGui::SetNextItemWidth(260);
-        if (ImGui::InputTextWithHint("##name", T("Tu nombre", "Your name"), f.name, sizeof(f.name))) {
+        if (text_field("##name", T("Tu nombre", "Your name"), f.name, sizeof(f.name))) {
             f.settings.name = f.name;
             save_settings(f.dir, f.settings);
         }
@@ -1412,7 +1528,8 @@ void screen_online(Front& f) {
                     ImGui::TextUnformatted(T("Esta sala es privada. Escribe la contraseña:",
                                              "This room is private. Type its password:"));
                     ImGui::SetNextItemWidth(320);
-                    ImGui::InputText("##pw", f.join_password, sizeof(f.join_password), ImGuiInputTextFlags_Password);
+                    text_field("##pw", nullptr, f.join_password, sizeof(f.join_password), ImGuiInputTextFlags_Password,
+                               T("Contraseña de la sala", "Room password"));
                     if (button(T("Entrar", "Join"), 150)) {
                         char bind[64];
                         std::snprintf(bind, sizeof(bind), "0.0.0.0:%d", free_udp_port(7778));
@@ -1449,10 +1566,11 @@ void screen_online(Front& f) {
         ImGui::TextUnformatted(T("Entrar por dirección:", "Join by address:"));
         ImGui::SameLine();
         ImGui::SetNextItemWidth(210);
-        ImGui::InputTextWithHint("##address", "192.168.1.20:7777", f.lan_host, sizeof(f.lan_host));
+        text_field("##address", "192.168.1.20:7777", f.lan_host, sizeof(f.lan_host), 0,
+                   T("Dirección de la sala (IP:puerto)", "Room address (IP:port)"));
         ImGui::SameLine();
         ImGui::SetNextItemWidth(170);
-        ImGui::InputTextWithHint("##lanpw", T("Contraseña, si tiene", "Password, if any"), f.lan_password,
+        text_field("##lanpw", T("Contraseña, si tiene", "Password, if any"), f.lan_password,
                                  sizeof(f.lan_password), ImGuiInputTextFlags_Password);
         ImGui::SameLine();
         if (button(T("Unirme", "Join"), 130, named && f.lan_host[0])) join_by_address(f);
@@ -1470,7 +1588,7 @@ void screen_create(Front& f) {
     ImGui::BeginChild("form", ImVec2(560, 0), ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysUseWindowPadding);
     ImGui::TextUnformatted(T("Nombre de la sala", "Room name"));
     ImGui::SetNextItemWidth(-1);
-    ImGui::InputText("##room", f.room_name, sizeof(f.room_name));
+    text_field("##room", nullptr, f.room_name, sizeof(f.room_name), 0, T("Nombre de la sala", "Room name"));
     ImGui::Spacing();
     ImGui::TextUnformatted(T("Jugadores", "Players"));
     // A LAN room offers the seats of the backend's LAN room.
@@ -1486,7 +1604,7 @@ void screen_create(Front& f) {
     ImGui::Checkbox(T("Sala privada (con contraseña)", "Private room (with a password)"), &f.room_private);
     if (f.room_private) {
         ImGui::SetNextItemWidth(-1);
-        ImGui::InputTextWithHint("##pw", T("Contraseña", "Password"), f.password, sizeof(f.password));
+        text_field("##pw", T("Contraseña", "Password"), f.password, sizeof(f.password));
     } else {
         ImGui::TextDisabled("%s", T("Cualquiera podrá verla en la lista y entrar.", "Anyone can see it in the list and join."));
     }
@@ -1681,9 +1799,9 @@ void draw_chat(Front& f, const std::string& host_name, float height) {
 
     const float send_w = 90;
     ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - send_w - ImGui::GetStyle().ItemSpacing.x);
-    bool send = ImGui::InputTextWithHint("##chat", T("Escribe un mensaje...", "Type a message..."), f.chat_line,
+    bool send = text_field("##chat", T("Escribe un mensaje...", "Type a message..."), f.chat_line,
                                          sizeof(f.chat_line), ImGuiInputTextFlags_EnterReturnsTrue);
-    if (send) ImGui::SetKeyboardFocusHere(-1);  // keep typing after Enter
+    if (send && !g_pad_input) ImGui::SetKeyboardFocusHere(-1);  // keep typing after Enter
     ImGui::SameLine();
     send |= button(T("Enviar", "Send"), send_w, f.chat_line[0] != 0);
     if (send && f.chat_line[0]) {
@@ -2148,6 +2266,78 @@ const ImageFilter& image_filter(const std::string& id) {
     return kImageFilters[0];
 }
 
+// Gamepad buttons and triggers a GBA button may use, as input.ini writes them, and their names.
+struct PadChoice { const char* source; const char* label; };
+const PadChoice kPadChoices[] = {
+    {"a", "A / Cross"},         {"b", "B / Circle"},     {"x", "X / Square"},     {"y", "Y / Triangle"},
+    {"leftshoulder", "LB / L1"}, {"rightshoulder", "RB / R1"}, {"lefttrigger+", "LT / L2"},
+    {"righttrigger+", "RT / R2"}, {"start", "Start"},     {"back", "Back / Select"},
+};
+
+std::string pad_label(const std::string& source) {
+    for (const auto& c : kPadChoices)
+        if (source == c.source) return c.label;
+    return source;  // a paddle or another button SDL names
+}
+
+void load_pad_buttons(Front& f) {
+    for (int b = 0; b < kPadButtonCount; ++b) f.pad[b] = load_pad_button(f.dir, b);
+}
+
+// Any button of any open gamepad is held.
+bool any_pad_button_held() {
+    for (int i = 0; i < SDL_NumJoysticks(); ++i) {
+        if (!SDL_IsGameController(i)) continue;
+        SDL_GameController* pad = SDL_GameControllerFromInstanceID(SDL_JoystickGetDeviceInstanceID(i));
+        if (!pad) continue;
+        for (int b = 0; b < SDL_CONTROLLER_BUTTON_MAX; ++b)
+            if (SDL_GameControllerGetButton(pad, SDL_GameControllerButton(b))) return true;
+        if (SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_TRIGGERLEFT) > 16000 ||
+            SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_TRIGGERRIGHT) > 16000)
+            return true;
+    }
+    return false;
+}
+
+// Options > Controls waits for a gamepad button (f.capture_pad): the next button or trigger pressed
+// becomes that GBA button. The d-pad and the sticks only move (and a stick click opens the game
+// menu), so they are not taken; Guide, Esc or a click cancel. True when the event was used up.
+bool capture_pad_button(Front& f, const SDL_Event& e) {
+    std::string source;
+    if (e.type == SDL_CONTROLLERBUTTONDOWN) {
+        switch (e.cbutton.button) {
+        case SDL_CONTROLLER_BUTTON_GUIDE:
+            f.capture_pad = -1;
+            f.pad_release_wait = true;
+            return true;
+        case SDL_CONTROLLER_BUTTON_DPAD_UP: case SDL_CONTROLLER_BUTTON_DPAD_DOWN:
+        case SDL_CONTROLLER_BUTTON_DPAD_LEFT: case SDL_CONTROLLER_BUTTON_DPAD_RIGHT:
+        case SDL_CONTROLLER_BUTTON_LEFTSTICK: case SDL_CONTROLLER_BUTTON_RIGHTSTICK:
+            return true;
+        default:
+            if (const char* name = SDL_GameControllerGetStringForButton(SDL_GameControllerButton(e.cbutton.button)))
+                source = name;
+        }
+    } else if (e.type == SDL_CONTROLLERAXISMOTION && e.caxis.value > 16000 &&
+               (e.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT || e.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT)) {
+        source = std::string(SDL_GameControllerGetStringForAxis(SDL_GameControllerAxis(e.caxis.axis))) + "+";
+    } else if (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_ESCAPE) {
+        f.capture_pad = -1;
+        return true;
+    } else if (e.type == SDL_MOUSEBUTTONDOWN) {
+        f.capture_pad = -1;
+        return false;
+    } else {
+        return e.type == SDL_CONTROLLERAXISMOTION;  // sticks moving while waiting: ignored
+    }
+    if (source.empty()) return true;
+    save_pad_button(f.dir, f.capture_pad, source);
+    f.pad[f.capture_pad] = source;
+    f.capture_pad = -1;
+    f.pad_release_wait = true;  // the same press must not also click the row again
+    return true;
+}
+
 void screen_options(Front& f) {
     heading(T("Opciones", "Options"));
     bool changed = false;
@@ -2164,10 +2354,12 @@ void screen_options(Front& f) {
             ImGui::PushTextWrapPos(0);
             ImGui::TextDisabled("%s", T("El juego es 3:2: en una pantalla 16:9 quedan franjas a los lados. Estirada, la "
                                         "imagen las cubre, pero se ve más ancha y no muestra más del nivel. En ventana, "
-                                        "arrastra sus bordes para darle cualquier forma.",
+                                        "la ventana pasa a 16:9 del tamaño elegido, y puedes arrastrar sus bordes para "
+                                        "darle cualquier forma.",
                                         "The game is 3:2, so a 16:9 screen shows bars at the sides. Stretched, the "
                                         "picture covers them, but it looks wider and shows no more of the level. In a "
-                                        "window, drag its edges to any shape."));
+                                        "window, the window becomes 16:9 at the chosen size, and you can drag its edges "
+                                        "to any shape."));
             ImGui::PopTextWrapPos();
             ImGui::SetNextItemWidth(320);
             changed |= ImGui::SliderInt(T("Volumen", "Volume"), &f.settings.volume, 0, 100, "%d%%");
@@ -2238,13 +2430,19 @@ void screen_options(Front& f) {
         if (ImGui::BeginTabItem(T("Controles", "Controls"))) {
             focus_on_enter(f);  // opened with a gamepad: the selected tab takes the focus
             ImGui::Spacing();
-            ImGui::TextDisabled("%s", T("Teclado. Los mandos funcionan solos (cruceta o stick izquierdo); sus botones "
-                                        "se cambian en el menú del juego (F1 > Mando).",
-                                        "Keyboard. Gamepads work on their own (d-pad or left stick); their buttons "
-                                        "change in the game menu (F1 > Gamepad)."));
-            if (ImGui::BeginTable("keys", 2, ImGuiTableFlags_RowBg)) {
-                ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, 120);
-                ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthStretch);
+            ImGui::PushTextWrapPos(0);
+            ImGui::TextDisabled("%s", T("Elige un botón y pulsa la tecla o el botón del mando que quieras. La cruceta y "
+                                        "el stick izquierdo del mando siempre mueven. También se cambian en el menú del "
+                                        "juego (F1 > Teclado / Mando).",
+                                        "Choose a button, then press the key or gamepad button you want. The gamepad's "
+                                        "d-pad and left stick always move. They also change in the game menu "
+                                        "(F1 > Keyboard / Gamepad)."));
+            ImGui::PopTextWrapPos();
+            if (ImGui::BeginTable("keys", 3, ImGuiTableFlags_RowBg)) {
+                ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, 100);
+                ImGui::TableSetupColumn(T("Teclado", "Keyboard"), ImGuiTableColumnFlags_WidthStretch);
+                ImGui::TableSetupColumn(T("Mando", "Gamepad"), ImGuiTableColumnFlags_WidthStretch);
+                ImGui::TableHeadersRow();
                 for (int i = 0; i < kButtonCount; ++i) {
                     ImGui::PushID(i);
                     ImGui::TableNextRow();
@@ -2253,11 +2451,36 @@ void screen_options(Front& f) {
                     ImGui::TextUnformatted(f.keys[i].label);
                     ImGui::TableNextColumn();
                     const std::string label = f.capture_key == i ? T("Pulsa una tecla...", "Press a key...") : f.keys[i].key;
-                    if (soft_button(label.c_str(), 240)) f.capture_key = i;
+                    if (soft_button(label.c_str(), 220)) { f.capture_key = i; f.capture_pad = -1; }
+                    ImGui::TableNextColumn();
+                    // kPadButtons are the first rows of the keyboard's (A, B, L, R, Start, Select).
+                    if (i < kPadButtonCount && std::strcmp(kPadButtons[i].id, f.keys[i].id) == 0) {
+                        const std::string pad = f.capture_pad == i ? T("Pulsa un botón del mando...", "Press a gamepad button...")
+                                                                   : pad_label(f.pad[i]);
+                        ImGui::PushID("pad");
+                        if (soft_button(pad.c_str(), 220) && !f.pad_release_wait) { f.capture_pad = i; f.capture_key = -1; }
+                        ImGui::PopID();
+                    } else {
+                        ImGui::AlignTextToFramePadding();
+                        ImGui::TextDisabled("%s", T("Cruceta / stick izquierdo", "D-pad / left stick"));
+                    }
                     ImGui::PopID();
                 }
                 ImGui::EndTable();
             }
+            ImGui::Spacing();
+            if (soft_button(T("Controles por defecto", "Default controls"), 260)) {
+                KeyBinding defaults[kButtonCount];
+                default_keys(defaults);
+                for (int i = 0; i < kButtonCount; ++i) f.keys[i].key = defaults[i].key;
+                save_keys(f.dir, f.keys);
+                for (int b = 0; b < kPadButtonCount; ++b) save_pad_button(f.dir, b, kPadButtons[b].source);
+                load_pad_buttons(f);
+                f.capture_key = f.capture_pad = -1;
+            }
+            ImGui::SameLine();
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextDisabled("%s", T("A = Z, B = X en el teclado.", "A = Z, B = X on the keyboard."));
             ImGui::EndTabItem();
         }
         if (ImGui::BeginTabItem(T("Atajos", "Shortcuts"))) {
@@ -2445,6 +2668,7 @@ bool run_frontend(std::vector<std::string>& args, gbarecomp::RunOptions& options
     const ImageFilter& saved_filter = image_filter(f.settings.filter);
     f.settings.filter = saved_filter.hqx && !f.hqx ? "smooth" : saved_filter.id;
     load_keys(dir, f.keys);
+    load_pad_buttons(f);
     if (!lan_test()) std::snprintf(f.name, sizeof(f.name), "%s", f.settings.name.c_str());
     f.lan = lan_test() || f.settings.lan;
     std::snprintf(f.lan_host, sizeof(f.lan_host), "%s", f.settings.lan_host.c_str());
@@ -2506,6 +2730,9 @@ bool run_frontend(std::vector<std::string>& args, gbarecomp::RunOptions& options
     }
     apply_style();
     ImGui_ImplSDL2_InitForOpenGL(window, gl);
+    // Every connected gamepad moves through the menu, not only the first one SDL lists (that one
+    // may be a wheel, a virtual pad or one switched off on the sofa).
+    ImGui_ImplSDL2_SetGamepadMode(ImGui_ImplSDL2_GamepadMode_AutoAll);
     ImGui_ImplOpenGL3_Init(glsl_version);
     f.logo = load_png(dir / "assets" / "kamo" / "logo.png");
     {
@@ -2532,22 +2759,33 @@ bool run_frontend(std::vector<std::string>& args, gbarecomp::RunOptions& options
                 f.capture_key = -1;
                 continue;
             }
+            if (f.capture_pad >= 0 && capture_pad_button(f, e)) continue;
             ImGui_ImplSDL2_ProcessEvent(&e);
-            if (e.type == SDL_CONTROLLERBUTTONDOWN || e.type == SDL_KEYDOWN ||
-                (e.type == SDL_CONTROLLERAXISMOTION && std::abs(e.caxis.value) > 16000))
+            const bool pad = e.type == SDL_CONTROLLERBUTTONDOWN ||
+                             (e.type == SDL_CONTROLLERAXISMOTION && std::abs(e.caxis.value) > 16000);
+            if (pad || e.type == SDL_KEYDOWN) {
                 g_nav_input = true;
-            else if (e.type == SDL_MOUSEBUTTONDOWN || e.type == SDL_MOUSEWHEEL)
+                g_pad_input = pad;
+            } else if (e.type == SDL_MOUSEBUTTONDOWN || e.type == SDL_MOUSEWHEEL) {
                 g_nav_input = false;
+                g_pad_input = false;
+            }
             if (e.type == SDL_QUIT) f.quit = true;
             if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_CLOSE) f.quit = true;
         }
         if (f.np && f.np->pump) f.np->pump(f.np->ctx);
+        // While Options waits for a gamepad button, and until the one taken is let go, the gamepad
+        // does not move through the menu: that press must not also click a row.
+        if (f.pad_release_wait && !any_pad_button_held()) f.pad_release_wait = false;
+        if (f.capture_pad >= 0 || f.pad_release_wait) io.ConfigFlags &= ~ImGuiConfigFlags_NavEnableGamepad;
+        else io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
 
-        g_nav_busy = f.capture_key >= 0 || io.WantTextInput ||
+        g_nav_busy = f.capture_key >= 0 || f.capture_pad >= 0 || io.WantTextInput ||
                      ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
         ImGui_ImplOpenGL3_NewFrame();
         ImGui_ImplSDL2_NewFrame();
         ImGui::NewFrame();
+        drop_lost_pad_keyboard();
         ImGui::SetNextWindowPos(ImVec2(0, 0));
         ImGui::SetNextWindowSize(io.DisplaySize);
         ImGui::Begin("KAMO", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |

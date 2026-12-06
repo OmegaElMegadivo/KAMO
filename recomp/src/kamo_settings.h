@@ -47,8 +47,32 @@ struct KeyBinding {
     std::string key;    // SDL key name
 };
 inline constexpr int kButtonCount = 10;
+void default_keys(KeyBinding (&keys)[kButtonCount]);  // A = Z, B = X, the arrows move
 void load_keys(const std::filesystem::path& dir, KeyBinding (&keys)[kButtonCount]);
 void save_keys(const std::filesystem::path& dir, const KeyBinding (&keys)[kButtonCount]);
+
+// Gamepad buttons of the GBA buttons a player may move, kept in input.ini (the file the game reads
+// its gamepad binds from) as SDL gamepad sources ("a", "leftshoulder", "lefttrigger+", ...). The
+// d-pad and the left stick always move. Both Options > Controls and the game menu change them.
+struct PadButton {
+    const char* id;      // input.ini key
+    const char* label;   // GBA button
+    const char* source;  // default SDL gamepad source
+};
+inline constexpr PadButton kPadButtons[] = {
+    {"a", "A", "a"},
+    {"b", "B", "b"},
+    {"l", "L", "leftshoulder"},
+    {"r", "R", "rightshoulder"},
+    {"start", "Start", "start"},
+    {"select", "Select", "back"},
+};
+inline constexpr int kPadButtonCount = static_cast<int>(sizeof(kPadButtons) / sizeof(kPadButtons[0]));
+// The gamepad source of button `b`: a [mapping.<guid>] section (one gamepad's own binds) wins over
+// [mapping]; the default when input.ini has neither.
+std::string load_pad_button(const std::filesystem::path& dir, int b);
+// Writes `source` for button `b` in [mapping] and in every [mapping.<guid>] that has the button.
+void save_pad_button(const std::filesystem::path& dir, int b, const std::string& source);
 
 // The newest saved online match in <dir>/netplay, or empty.
 std::filesystem::path newest_online_save(const std::filesystem::path& dir);

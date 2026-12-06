@@ -11,8 +11,10 @@ runtime used up to 0.1.x was retired in 0.2.x.
 - [x] KAMO's own menu: ROM setup, Play alone / online, options, keyboard keys
 - [x] Back to the main menu from the game
 - [x] Pixel-art main menu, and the same look on every menu screen (0.4.0)
-- [ ] Stretch the picture to fill a 16:9 screen (Options > Display and sound): added, still to be
-  checked in the game
+- [x] Stretch the picture to fill a 16:9 screen (Options > Display and sound): the window opens
+  16:9 at the chosen size, switches shape when stretch is turned on or off from the game menu, and
+  exclusive full screen keeps the desktop resolution instead of switching the monitor to 720x480
+  (checked on a 1920x1080 screen; Recomp report)
 - [ ] True widescreen: more of each level visible on a 16:9 screen (needs a Kirby view policy for
   GBARecomp's wider view)
 - [ ] Image filters in Options: sharp pixels, smooth, HQ2x/HQ3x/HQ4x (built; not yet checked in
@@ -25,6 +27,11 @@ runtime used up to 0.1.x was retired in 0.2.x.
   big or full-screen window (0.5.0)
 - [ ] Keyboard A = Z, B = X by default; the left stick moves; keyboard and gamepad buttons change
   from the game menu (F1 > Keyboard / Gamepad) and apply at once (0.6.3, to be checked)
+- [ ] Full gamepad support in KAMO's menu (Recomp reports): gamepad buttons change from
+  Options > Controls too; every text field (names, room address, passwords, chat) opens an
+  on-screen keyboard when reached with a gamepad; a `gamecontrollerdb.txt` next to KAMO.exe adds
+  mappings for unusual controllers. Built and checked with the keyboard standing in for a gamepad;
+  still to be checked with a real gamepad
 - [x] The three multiplayer sub-games with four consoles (test `subgames`)
 - [ ] Coverage of the whole game, including bosses
 - [ ] Full single-player playthrough without issues

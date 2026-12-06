@@ -27,6 +27,8 @@
 #include <windows.h>
 #endif
 
+#include <SDL_hints.h>  // not SDL.h, which renames main()
+
 #include "hq2x_filter.h"
 #include "kamo_frontend.h"
 #include "kamo_game.h"
@@ -177,6 +179,18 @@ void use_saves_folder(std::vector<std::string>& args, const std::filesystem::pat
     }
 }
 
+// SDL knows the common gamepads (Xbox, PlayStation, Switch and many more). A generic or older
+// one it does not know works as a gamepad once its mapping line is in gamecontrollerdb.txt next
+// to KAMO.exe (the community SDL_GameControllerDB format; KAMO ships none). Read when SDL opens
+// gamepads, by the menu and by the game alike. An SDL_GAMECONTROLLERCONFIG_FILE already set wins.
+void use_gamepad_mappings(const std::filesystem::path& dir) {
+    std::error_code ec;
+    const auto db = dir / "gamecontrollerdb.txt";
+    if (!std::filesystem::is_regular_file(db, ec)) return;
+    if (SDL_SetHintWithPriority(SDL_HINT_GAMECONTROLLERCONFIG_FILE, utf8_path(db).c_str(), SDL_HINT_DEFAULT))
+        std::fprintf(stderr, "KAMO: gamepad mappings from %s\n", utf8_path(db).c_str());
+}
+
 bool take_flag(std::vector<std::string>& args, const char* flag) {
     const auto before = args.size();
     std::erase(args, std::string(flag));
@@ -229,6 +243,7 @@ int main(int argc, char** argv) {
 #endif
     const auto dir = gbarecomp::player_config_directory(options, argv[0]);
     install_crash_notes(dir);
+    use_gamepad_mappings(dir);
     // Before any window: the graphics device chosen in Options (the menu and the game).
     kamo::apply_gpu_choice(kamo::load_settings(dir).gpu, false);
 

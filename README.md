@@ -62,7 +62,10 @@ See the [roadmap](docs/ROADMAP.md) for details.
    online. **Back to main menu** there, or closing the window, returns to KAMO's menu. Every menu
    works with a gamepad too (B goes back).
 4. Keys: arrows move, **Z** is A (jump), **X** is B, **C** / **V** are L / R, **Enter** is Start,
-   **Right Shift** is Select. On a gamepad the d-pad or the left stick moves.
+   **Right Shift** is Select. On a gamepad the d-pad or the left stick moves. Keys and gamepad
+   buttons change in **Options > Controls** or in the game menu. With a gamepad, text fields
+   (names, room address, passwords, chat) open an on-screen keyboard. A controller SDL does not
+   know works once a `gamecontrollerdb.txt` with its mapping is placed next to `KAMO.exe`.
 
 **16:9 screens.** The game was made for the GBA's 3:2 screen, so full screen on a 16:9 monitor
 leaves bars at the sides. **Options > Display and sound > Stretch to fill the screen** removes
