@@ -20,7 +20,7 @@ struct Settings {
     bool fullscreen = false;
     bool stretch = false;      // picture stretched over the whole window or screen, no bars
     bool widescreen = false;   // alone: a 16:9 view that shows more of each room (beta)
-    int volume = 100;          // 0..100
+    int volume = 10;           // 0..100; low by default, the game is loud
     std::string filter = "nearest";  // image filter: nearest, smooth, hq2x, hq3x or hq4x
     std::string gpu = "auto";  // graphics device: auto, integrated or software (kamo_gpu.h)
     int input_delay = 0;      // online input delay in frames; 0 = automatic from the ping

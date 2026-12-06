@@ -118,7 +118,7 @@ on the router. Windows Firewall on the host must let KAMO in, and on each PC tha
 LAN rooms; otherwise type the host's address.
 
 **Your Kirby.** Pick your Kirby's colour in **Options > Your Kirby**: every player in the match sees
-your Kirby in it. Names above the Kirbys are there too, as a beta (off by default).
+your Kirby in it. Small names under the Kirbys are there too, as a beta (off by default).
 
 **Input lag.** With **Automatic** (the default) the match starts from the room's pings and then
 adjusts the delay by itself while you play. A number in **Options > Online** fixes it instead:

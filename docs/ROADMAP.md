@@ -55,7 +55,8 @@ runtime used up to 0.1.x was retired in 0.2.x.
 - [x] Connection readout in the game (F) and an online log with 30 s summaries (0.4.0)
 - [x] Starting input delay sized for the host relay; a fixed delay is respected (0.4.0)
 - [x] Each player's Kirby colour, seen by everyone
-- [ ] Names above the Kirbys (beta: off by default, Options > Your Kirby)
+- [ ] Small names under the Kirbys, so they stay put when a Kirby puffs up (beta: off by
+  default, Options > Your Kirby)
 - [ ] The same colour for your Kirby when playing alone
 - [x] Gamepad menu on a stick click (L3 / R3) or Guide, not Start + Select, which Kirby uses
   (Select drops the copy ability, Start pauses every player) (0.6.1)

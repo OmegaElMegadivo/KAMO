@@ -174,7 +174,7 @@ recomp-net 0.1.12 (`recomp/patches/recomp-net-0002-lan-room.patch`) and switches
 ## Player colours and names
 
 Each player picks a colour in **Options > Your Kirby**; in the match every PC draws that player's
-Kirby in it and shows the players' names above their Kirbys.
+Kirby in it and shows the players' names under their Kirbys.
 
 - The game draws cable port N's Kirby with OBJ palette bank N and tiles `64*N .. 64*N+63`. Before
   each presented frame, KAMO reads the local console's palette RAM and OAM, redraws banks 0-3

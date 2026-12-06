@@ -55,7 +55,7 @@ Settings load_settings(const std::filesystem::path& dir) {
         else if (key == "fullscreen") s.fullscreen = value == "1";
         else if (key == "stretch") s.stretch = value == "1";
         else if (key == "widescreen_beta") s.widescreen = value == "1";
-        else if (key == "volume") s.volume = std::clamp(to_int(value, 100), 0, 100);
+        else if (key == "volume") s.volume = std::clamp(to_int(value, 10), 0, 100);
         else if (key == "filter") s.filter = value;  // the menu checks it (kImageFilters)
         else if (key == "gpu") s.gpu = gpu_choice(value);
         else if (key == "input_delay") s.input_delay = std::clamp(to_int(value, 0), 0, 10);

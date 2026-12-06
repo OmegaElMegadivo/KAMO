@@ -312,6 +312,12 @@ int main(int argc, char** argv) {
 #endif
 
     use_saves_folder(args, dir);
+    // The runtime's own default is full volume, which is very loud: without --volume (started
+    // without the menu) use the player's setting, 10% unless they changed it.
+    if (std::find(args.begin(), args.end(), "--volume") == args.end()) {
+        args.push_back("--volume");
+        args.push_back(std::to_string(kamo::load_settings(dir).volume));
+    }
     kamo::setup_game_menu(options, dir);
     // Alone, --view-width 284 (Options > True widescreen) widens the view; online stays native.
     // Without the flag nothing is installed, so the normal picture runs exactly as before.

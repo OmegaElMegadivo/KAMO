@@ -30,7 +30,7 @@ Play
   in the "saves" folder next to KAMO.exe; uninstalling asks whether to delete them.
 - Options: window size, full screen, stretch to fill (16:9), true widescreen (beta, single
   player), image filter (sharp pixels, smooth,
-  HQ2x-HQ4x), volume, keyboard keys and online input delay.
+  HQ2x-HQ4x), volume (10% at first), keyboard keys and online input delay.
 - Online problems: netplay\online.log and netplay\crash.log say what went wrong.
 
 Updates

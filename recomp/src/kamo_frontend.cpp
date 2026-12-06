@@ -420,6 +420,17 @@ void panel_border() {
     dl->AddRect(ImVec2(a.x - 5, a.y - 5), ImVec2(b.x + 5, b.y + 5), hex(0x50266d), 9, 0, 2);
 }
 
+// The explanation of the control just drawn, shown while it is hovered or selected with a
+// gamepad, so the screens stay short.
+void hint(const char* text) {
+    if (!ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) return;
+    ImGui::BeginTooltip();
+    ImGui::PushTextWrapPos(ImGui::GetFontSize() * 26);
+    ImGui::TextUnformatted(text);
+    ImGui::PopTextWrapPos();
+    ImGui::EndTooltip();
+}
+
 void centered_text(const char* text, ImVec4 color = kInk, float wrap = 620) {
     const float width = std::min(wrap, ImGui::CalcTextSize(text, nullptr, false, wrap).x);
     ImGui::SetCursorPosX(ImGui::GetCursorPosX() + center_x(width));
@@ -1867,8 +1878,8 @@ std::string connection_status(Front& f, bool& problem) {
             if (ice.peer[i].state == RNET_ICE_STATE_FAILED) ++failed;
         problem = failed > 0;
         if (ice.completed == ice.peer_count)
-            std::snprintf(buf, sizeof(buf), T("llevas la partida: conectado con los %d jugadores.",
-                                              "you carry the match: connected to all %d players."), ice.peer_count);
+            std::snprintf(buf, sizeof(buf), T("lista, %d jugadores conectados.",
+                                              "ready, %d players connected."), ice.peer_count);
         else
             std::snprintf(buf, sizeof(buf),
                           failed ? T("conectado con %d de %d jugadores; reintentando con los demás...",
@@ -1880,7 +1891,7 @@ std::string connection_status(Front& f, bool& problem) {
     }
     if (rnet_lobby_host_ice_status(&ice) && ice.role == 2) {
         if (ice.peer_count > 0 && ice.peer[0].state == RNET_ICE_STATE_COMPLETED)
-            return T("conectado con el anfitrión.", "connected to the host.");
+            return T("lista.", "ready.");
         if (!std::strcmp(ice.last_report, "fail")) {
             problem = true;
             return T("no se pudo conectar con el anfitrión; reintentando... (algunas redes móviles o de "
@@ -1898,8 +1909,7 @@ std::string connection_status(Front& f, bool& problem) {
             if (!std::strcmp(m.path, "direct") && m.path_fresh) ++proven;
         }
         if (!st.port.done) {
-            std::snprintf(buf, sizeof(buf), T("abriendo tu puerto UDP %u...", "opening your UDP port %u..."),
-                          unsigned(st.port.local_port));
+            std::snprintf(buf, sizeof(buf), "%s", T("preparando...", "getting ready..."));
         } else if (!st.port.endpoint[0]) {
             problem = true;
             std::snprintf(buf, sizeof(buf),
@@ -1911,14 +1921,12 @@ std::string connection_status(Front& f, bool& problem) {
         } else {
             problem = guests > 0 && proven < guests;
             std::snprintf(buf, sizeof(buf),
-                          T("llevas la partida en el puerto UDP %u (%s). Te alcanzan %d de %d jugadores.",
-                            "you carry the match on UDP port %u (%s). %d of %d players reach you."),
-                          unsigned(st.port.local_port), st.port.how[0] ? st.port.how : "?", proven, guests);
+                          T("%d de %d jugadores conectados.", "%d of %d players connected."), proven, guests);
         }
         return buf;
     }
     if (rnet_lobby_host_relay_status(&st) && st.role == 2) {
-        if (!std::strcmp(st.last_report, "direct")) return T("llegas al anfitrión.", "you reach the host.");
+        if (!std::strcmp(st.last_report, "direct")) return T("lista.", "ready.");
         if (!std::strcmp(st.last_report, "fail")) {
             problem = true;
             return T("no llegas al anfitrión. El anfitrión debe activar UPnP o abrir su puerto UDP.",
@@ -2171,20 +2179,18 @@ void screen_room(Front& f) {
         const std::string status = lan_room ? lan_connection_status(f, host) : connection_status(f, problem);
         if (!status.empty()) {
             if (!lan_room && f.relay_seen != status) { f.relay_seen = status; online_log("connection: %s", status.c_str()); }
+            // A LAN host shares only its address here; how others reach it is in the tooltip.
+            const std::string shown = lan_room && host
+                ? std::string(T("Tu dirección: ", "Your address: ")) + f.lan_endpoint
+                : std::string(T("Conexión: ", "Connection: ")) + status;
             ImGui::PushTextWrapPos(0);
             ImGui::PushStyleColor(ImGuiCol_Text, problem ? kBad : kSoftInk);
-            ImGui::TextUnformatted((std::string(T("Conexión: ", "Connection: ")) + status).c_str());
+            ImGui::TextUnformatted(shown.c_str());
             ImGui::PopStyleColor();
             ImGui::PopTextWrapPos();
+            if (lan_room && host) hint(status.c_str());
         }
     }
-    // Where this match's progress goes (Options > Online). Each match starts from every player's
-    // single-player save, so with the copy on the next match goes on from this one.
-    ImGui::TextDisabled("%s", f.settings.copy_online_progress
-        ? T("Lo que avances se guarda también en tu partida de un jugador (Opciones > Online).",
-            "Your progress is also saved to your single-player game (Options > Online).")
-        : T("Lo que avances aquí no pasa a tu partida de un jugador (Opciones > Online).",
-            "Your progress here does not go to your single-player game (Options > Online)."));
     ImGui::Spacing();
 
     // In a LAN room the launch gate above carries "I'm ready" (and keeps it across changes).
@@ -2219,25 +2225,10 @@ void screen_room(Front& f) {
         ImGui::AlignTextToFramePadding();
         ImGui::TextDisabled("%s", T("El anfitrión empieza la partida.", "The host starts the match."));
     }
-    if (host && count >= 2) {
-        char line[160];
-        if (f.settings.input_delay > 0)
-            std::snprintf(line, sizeof(line), T("Retraso de entrada: %d fotogramas (fijo en Opciones).",
-                                                "Input delay: %d frames (fixed in Options)."), f.settings.input_delay);
-        else
-            std::snprintf(line, sizeof(line), T("Retraso de entrada: empieza en %d fotogramas y se ajusta solo.",
-                                                "Input delay: starts at %d frames and adjusts by itself."),
-                          start_delay(rtts).frames);
-        centered_text(line, kSoftInk);
-    }
     if (host && !(count >= 2 && np->all_ready(np->ctx)))
-        centered_text(T("La partida empieza cuando todos (2 o más) estén listos.",
-                        "The match can start once everyone (2 or more) is ready."), kSoftInk);
+        centered_text(T("Empieza cuando todos estén listos.", "Starts once everyone is ready."), kSoftInk);
     else if (host && count >= 2 && !lan_room && !local_peer_test() && !links_ready(count))
-        centered_text(T("Tu PC lleva la partida: espera a que todos estén conectados (línea Conexión). "
-                        "No hace falta abrir puertos. Si alguien no conecta, deja que otro jugador sea el anfitrión.",
-                        "Your PC carries the match: wait until everyone is connected (Connection line). "
-                        "No port needs opening. If someone cannot connect, let another player host."), kBad);
+        centered_text(T("Esperando a que todos se conecten...", "Waiting for everyone to connect..."), kSoftInk);
     draw_message(f);
     ImGui::SetCursorPos(ImVec2(28, ImGui::GetWindowHeight() - 62));
     if (back_button(T("Salir de la sala", "Leave room"), 200)) {
@@ -2352,26 +2343,12 @@ void screen_options(Front& f) {
             changed |= ImGui::Checkbox(T("Pantalla completa", "Full screen"), &f.settings.fullscreen);
             changed |= ImGui::Checkbox(T("Estirar para llenar la pantalla (16:9)", "Stretch to fill the screen (16:9)"),
                                        &f.settings.stretch);
-            ImGui::PushTextWrapPos(0);
-            ImGui::TextDisabled("%s", T("El juego es 3:2: en una pantalla 16:9 quedan franjas a los lados. Estirada, la "
-                                        "imagen las cubre, pero se ve más ancha y no muestra más del nivel. En ventana, "
-                                        "la ventana pasa a 16:9 del tamaño elegido, y puedes arrastrar sus bordes para "
-                                        "darle cualquier forma.",
-                                        "The game is 3:2, so a 16:9 screen shows bars at the sides. Stretched, the "
-                                        "picture covers them, but it looks wider and shows no more of the level. In a "
-                                        "window, the window becomes 16:9 at the chosen size, and you can drag its edges "
-                                        "to any shape."));
-            ImGui::PopTextWrapPos();
+            hint(T("Cubre las franjas de los lados ensanchando la imagen; no muestra más del nivel.",
+                   "Covers the side bars by widening the picture; it shows no more of the level."));
             changed |= ImGui::Checkbox(T("Panorámica real (16:9, beta)", "True widescreen (16:9, beta)"),
                                        &f.settings.widescreen);
-            ImGui::PushTextWrapPos(0);
-            ImGui::TextDisabled("%s", T("Solo al jugar solo. Muestra más de cada sala a los lados, con el propio "
-                                        "escenario del juego. Menús, mapas, cinemáticas y salas estrechas se ven con "
-                                        "franjas negras. En línea se juega siempre en 3:2.",
-                                        "Single player only. Shows more of each room at the sides, with the game's "
-                                        "own scenery. Menus, maps, cutscenes and narrow rooms show black bars. Online "
-                                        "games always stay 3:2."));
-            ImGui::PopTextWrapPos();
+            hint(T("Al jugar solo, muestra más de cada sala a los lados. Online se juega en 3:2.",
+                   "Playing alone, shows more of each room at the sides. Online stays 3:2."));
             ImGui::SetNextItemWidth(320);
             changed |= ImGui::SliderInt(T("Volumen", "Volume"), &f.settings.volume, 0, 100, "%d%%");
             const ImageFilter* offered[std::size(kImageFilters)];
@@ -2388,16 +2365,8 @@ void screen_options(Front& f) {
                 f.settings.filter = offered[current]->id;
                 changed = true;
             }
-            if (f.hqx)
-                ImGui::TextWrapped("%s", T("HQ2x-HQ4x redondean los bordes del pixel art y usan más CPU. Online, si el "
-                                           "juego le va lento a un jugador, la partida va más lenta para todos: con 3 o 4 "
-                                           "jugadores, Suave o HQ2x pesan menos.",
-                                           "HQ2x-HQ4x round off the edges of the pixel art and use more CPU. Online, if "
-                                           "the game runs slowly for one player, the match slows down for everyone: with "
-                                           "3 or 4 players, Smooth or HQ2x is lighter."));
-            else
-                ImGui::TextDisabled(T("HQ2x-HQ4x necesitan %s junto a KAMO.exe.", "HQ2x-HQ4x need %s next to KAMO.exe."),
-                                    GBARECOMP_HQ2X_MODULE_NAME);
+            hint(T("HQ2x-HQ4x suavizan los bordes del pixel art y usan más CPU.",
+                   "HQ2x-HQ4x smooth the edges of the pixel art and use more CPU."));
             {   // The graphics device (kamo_gpu.h). "Integrated" is a Windows preference.
                 struct Gpu { const char* id; const char* es; const char* en; };
                 static const Gpu kGpus[] = {
@@ -2420,35 +2389,16 @@ void screen_options(Front& f) {
                     apply_gpu_choice(f.settings.gpu, true);
                     changed = true;
                 }
-                static const std::string adapter = graphics_adapter_name();  // as this KAMO started
-                ImGui::PushTextWrapPos(0);
-                if (!adapter.empty())
-                    ImGui::TextDisabled(T("Ahora: %s. Un cambio se aplica al abrir KAMO de nuevo.",
-                                          "Now: %s. A change applies the next time KAMO starts."), adapter.c_str());
-                else
-                    ImGui::TextDisabled("%s", T("Un cambio se aplica al abrir KAMO de nuevo.",
-                                                "A change applies the next time KAMO starts."));
-                ImGui::TextDisabled("%s", T("El procesador dibuja el juego; la tarjeta solo lo amplía a la ventana. Si el "
-                                            "juego no llega a 60 FPS (tecla F), prueba otra opción aquí y el filtro "
-                                            "\"Píxeles nítidos\".",
-                                            "The processor draws the game; the card only scales it to the window. If "
-                                            "the game stays under 60 FPS (F key), try another choice here and the "
-                                            "\"Sharp pixels\" filter."));
-                ImGui::PopTextWrapPos();
+                hint(T("Se aplica al abrir KAMO de nuevo. Si el juego no llega a 60 FPS, prueba otra opción.",
+                       "Applies the next time KAMO starts. If the game stays under 60 FPS, try another choice."));
             }
             ImGui::EndTabItem();
         }
         if (ImGui::BeginTabItem(T("Controles", "Controls"))) {
             focus_on_enter(f);  // opened with a gamepad: the selected tab takes the focus
             ImGui::Spacing();
-            ImGui::PushTextWrapPos(0);
-            ImGui::TextDisabled("%s", T("Elige un botón y pulsa la tecla o el botón del mando que quieras. La cruceta y "
-                                        "el stick izquierdo del mando siempre mueven. También se cambian en el menú del "
-                                        "juego (F1 > Teclado / Mando).",
-                                        "Choose a button, then press the key or gamepad button you want. The gamepad's "
-                                        "d-pad and left stick always move. They also change in the game menu "
-                                        "(F1 > Keyboard / Gamepad)."));
-            ImGui::PopTextWrapPos();
+            ImGui::TextDisabled("%s", T("Elige un botón y pulsa la tecla o el botón nuevo.",
+                                        "Choose a button, then press the new key or button."));
             if (ImGui::BeginTable("keys", 3, ImGuiTableFlags_RowBg)) {
                 ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, 100);
                 ImGui::TableSetupColumn(T("Teclado", "Keyboard"), ImGuiTableColumnFlags_WidthStretch);
@@ -2489,9 +2439,6 @@ void screen_options(Front& f) {
                 load_pad_buttons(f);
                 f.capture_key = f.capture_pad = -1;
             }
-            ImGui::SameLine();
-            ImGui::AlignTextToFramePadding();
-            ImGui::TextDisabled("%s", T("A = Z, B = X en el teclado.", "A = Z, B = X on the keyboard."));
             ImGui::EndTabItem();
         }
         if (ImGui::BeginTabItem(T("Atajos", "Shortcuts"))) {
@@ -2522,55 +2469,35 @@ void screen_options(Front& f) {
                 ImGui::EndTable();
             }
             ImGui::Spacing();
-            ImGui::TextWrapped("%s", T("Online: el menú no pausa, la partida sigue. \"Guardar y salir\" o cerrar la ventana guarda "
-                                       "la partida online y vuelve al menú; la próxima partida sigue desde ahí.",
-                                       "Online: the menu does not pause, the match keeps running. \"Save and leave\" or closing the "
-                                       "window saves the online match and returns to the menu; the next match goes on from there."));
+            ImGui::TextDisabled("%s", T("Online, el menú no pausa la partida.", "Online, the menu does not pause the match."));
             ImGui::EndTabItem();
         }
         if (ImGui::BeginTabItem("Online")) {
             focus_on_enter(f);  // opened with a gamepad: the selected tab takes the focus
             ImGui::Spacing();
-            ImGui::TextWrapped("%s", T("Retraso de entrada: cuántos fotogramas esperan los botones para que todos "
-                                       "vean lo mismo. Automático (recomendado) empieza según el ping y se ajusta solo "
-                                       "durante la partida. Un número fijo desactiva ese ajuste: menos = responde antes, "
-                                       "más = menos tirones. Lo decide el anfitrión.",
-                                       "Input delay: how many frames button presses wait so everyone sees the same "
-                                       "game. Automatic (recommended) starts from the ping and adjusts by itself while "
-                                       "playing. A fixed number turns that off: lower responds sooner, higher stutters "
-                                       "less. The host decides."));
-            ImGui::TextDisabled("%s", T("Mientras juegas online, F muestra la conexión: ping, retraso y rollback.",
-                                        "While playing online, F shows the connection: ping, delay and rollback."));
             const char* items[] = {"Auto", "2", "3", "4", "5", "6", "7", "8"};
             int index = f.settings.input_delay ? f.settings.input_delay - 1 : 0;
             ImGui::SetNextItemWidth(200);
-            if (ImGui::Combo(T("Retraso", "Delay"), &index, items, 8)) {
+            if (ImGui::Combo(T("Retraso de entrada", "Input delay"), &index, items, 8)) {
                 f.settings.input_delay = index ? index + 1 : 0;
                 changed = true;
             }
+            hint(T("Auto (recomendado) se ajusta solo. Menos responde antes, más da menos tirones. Lo decide el "
+                   "anfitrión.",
+                   "Auto (recommended) adjusts by itself. Lower responds sooner, higher stutters less. The host "
+                   "decides."));
             ImGui::Spacing();
             changed |= ImGui::Checkbox(T("Copiar mi progreso online a mi partida de un jugador",
                                          "Copy my online progress to my single-player save"),
                                        &f.settings.copy_online_progress);
-            ImGui::TextWrapped("%s", T("Al guardar una partida online, lo guardado en tu consola reemplaza a tu partida "
-                                       "de un jugador, así al jugar solo sigues desde lo que avanzaste online. Solo pasa "
-                                       "si tu partida de un jugador sigue siendo con la que empezó esa partida; si no, no "
-                                       "se copia. El archivo anterior queda como "
-                                       ".before-online.bak (solo el último).",
-                                       "When an online match is saved, your console's save replaces your single-player "
-                                       "save, so playing alone continues from what you did online. This happens only if "
-                                       "your single-player save is still the one that match started from; otherwise it is "
-                                       "not copied. The previous file is kept as "
-                                       ".before-online.bak (only the latest one)."));
+            hint(T("Al jugar solo sigues desde lo que avanzaste online. Se guarda una copia de la partida anterior.",
+                   "Playing alone goes on from what you did online. A copy of the previous save is kept."));
             ImGui::EndTabItem();
         }
         if (ImGui::BeginTabItem(T("Tu Kirby", "Your Kirby"))) {
             focus_on_enter(f);  // opened with a gamepad: the selected tab takes the focus
             ImGui::Spacing();
-            ImGui::TextWrapped("%s", T("Tu color en las partidas online: todos los jugadores ven a tu Kirby así. "
-                                       "Cada uno elige el suyo.",
-                                       "Your colour in online matches: every player sees your Kirby like this. "
-                                       "Everyone picks their own."));
+            ImGui::TextDisabled("%s", T("Tu color en las partidas online.", "Your colour in online matches."));
             const std::uint32_t current = my_kirby_color(f);
             ImDrawList* dl = ImGui::GetWindowDrawList();
             const ImVec2 preview = ImGui::GetCursorScreenPos();
@@ -2600,11 +2527,10 @@ void screen_options(Front& f) {
             }
             ImGui::EndGroup();
             ImGui::Spacing();
-            if (ImGui::Checkbox(T("Mostrar los nombres sobre los Kirby (online)", "Show names above the Kirbys (online)"),
+            if (ImGui::Checkbox(T("Mostrar los nombres de los jugadores (online, beta)",
+                                  "Show the players' names (online, beta)"),
                                 &f.settings.show_names))
                 changed = true;
-            ImGui::SameLine();
-            ImGui::TextColored(ImVec4(1.0f, 0.55f, 0.6f, 1.0f), "%s", T("Beta, no usar", "Beta, do not use"));
             ImGui::EndTabItem();
         }
         if (ImGui::BeginTabItem(T("Juego", "Game"))) {
