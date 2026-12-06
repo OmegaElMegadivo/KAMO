@@ -3,7 +3,10 @@
 **Status:** first version, single player only, beta (`recomp/src/kamo_widescreen.cpp`).
 Options > Display and sound > True widescreen passes `--view-width` from
 `kWidescreenDistances` (284x160, 320x180, 356x200, 384x216; the Distance slider, saved as
-`widescreen_distance`); `main.cpp` then installs
+`widescreen_distance`); the in-game menu row "True widescreen (beta)" (patch
+`gbarecomp-0020-widescreen-menu-row.patch`) changes the width live through the runtime's
+`apply_runtime_view_geometry`. Alone, `configure_widescreen` is always installed (the view starts
+at 240 without `--view-width`); `main.cpp` then installs
 the Kirby view policy (never for netplay). `KAMO_WS_LOG=1` prints each status change.
 
 ## How it works
@@ -51,9 +54,10 @@ Checked with an A/B capture of the title demo: items and objects appear in the m
 
 ## Not done yet
 
-- HUD: it stays with the native picture, so it slides at room edges (sprites such as "DEMO"
-  too); at 384x216 near a room's top it sits up to 56 pixels above the bottom. Anchoring it needs `g_ws_bg_xy_provider` for the HUD layer and a way to
-  tell HUD sprites from world sprites.
+- HUD sprites (such as "DEMO") still slide with the native picture. The HUD itself is BG1 and
+  is placed by `hud_provider()` (`g_ws_bg_xy_provider`): its top 32 rows stick to the view's
+  top, its bottom 32 rows to the view's bottom, the rest centred, all centred horizontally;
+  only while no room layer uses BG1.
 - Objects more than about 32 pixels past the native edge do not exist yet (the game spawns them
   there): from 356 wide, one can appear in the outer pixels of the margin.
 - No full playthrough yet: boss rooms, water/HDMA effects and the pause menu are unchecked.

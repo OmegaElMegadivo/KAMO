@@ -319,10 +319,9 @@ int main(int argc, char** argv) {
         args.push_back(std::to_string(kamo::load_settings(dir).volume));
     }
     kamo::setup_game_menu(options, dir);
-    // Alone, --view-width 284 (Options > True widescreen) widens the view; online stays native.
-    // Without the flag nothing is installed, so the normal picture runs exactly as before.
-    if (!netplay->enabled && std::find(args.begin(), args.end(), "--view-width") != args.end())
-        kamo::configure_widescreen(options);
+    // Alone the view may widen (Options or the in-game menu's True widescreen; --view-width sets
+    // the starting width, 240 without it). Online it stays native.
+    if (!netplay->enabled) kamo::configure_widescreen(options);
     std::vector<char*> kept;
     kept.reserve(args.size() + 1);
     for (auto& a : args) kept.push_back(a.data());

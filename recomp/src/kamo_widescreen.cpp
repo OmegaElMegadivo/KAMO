@@ -75,7 +75,16 @@ struct State {
     // Sprite limits the game uses while margins are on, and the rows above/below the screen.
     int sprite_left = 0, sprite_right = 240, sprite_top = 0, sprite_bottom = 160;
     int extra_top = 0, extra_bottom = 0;
+    // The HUD layer (BG1 when no room layer uses it), placed on the screen instead of the native
+    // picture: native-relative positions of its 240x160 box, by band.
+    bool hud = false;
+    int hud_left = 0, hud_top_band = 0, hud_middle_band = 0, hud_bottom_band = 0;
 } g;
+
+// The HUD's bands in native rows: the phone and battery at the top, the ability name, lives,
+// health and area name at the bottom. Each band sticks to its own edge of the screen.
+constexpr int kHudBg = 1;
+constexpr int kHudTopRows = 32, kHudBottomRows = 32;
 
 int floor_div(int value, int d) { return value >= 0 ? value / d : -((-value + d - 1) / d); }
 int wrap(int value, int m) { return (value % m + m) % m; }
@@ -210,6 +219,25 @@ int sprite_y(int, std::uint16_t attr0, std::uint16_t, std::uint16_t, int* out_y)
     return 1;
 }
 
+// Moves the HUD layer's samples so the HUD stays put on the screen while the native picture
+// slides at room edges, with each band at its own edge of the wider view.
+int hud_provider(int bg, int x, int y, int* source_x, int* source_y) {
+    if (!g.hud || bg != kHudBg) return 0;
+    const int sx = x - g.hud_left;
+    int sy = y - g.hud_bottom_band;
+    if (sy < 160 - kHudBottomRows) {
+        sy = y - g.hud_top_band;
+        if (sy >= kHudTopRows) {
+            sy = y - g.hud_middle_band;
+            if (sy < kHudTopRows || sy >= 160 - kHudBottomRows) return -1;
+        }
+    }
+    if (sx < 0 || sx >= 240 || sy < 0 || sy >= 160) return -1;
+    *source_x = sx;
+    *source_y = sy;
+    return 1;
+}
+
 int tile_provider(int bg, int hw_x, int screen_y, std::uint16_t* entry) {
     if (!g.room || bg < 0 || bg > 3 || !g.layers[bg].ready) return gba::kWsTilemapUnavailable;
     const Layer& l = g.layers[bg];
@@ -221,6 +249,8 @@ void install(std::uint32_t extra_left, std::uint32_t) {
     g.extra_left = extra_left;
     g.log = std::getenv("KAMO_WS_LOG") != nullptr;
     gba::g_ws_tilemap_provider = tile_provider;
+    gba::g_ws_bg_xy_provider = hud_provider;
+    gba::g_ws_bg_xy_provider_layers = 1u << kHudBg;
     g_runtime_thumb_alu_imm_override = sprite_limits;
     gba::g_ws_obj_attr_y_provider = sprite_y;
     gba::publish_read_only_wide_bg_providers(nullptr, true);
@@ -234,6 +264,7 @@ void frame(const gbarecomp::ExtendedViewFrameInfo* info) {
     g.room = false;
     for (auto& l : g.layers) l = Layer{};
     int status = 0;  // 0 no room, 1 room too narrow, 2 margins on
+    bool hud_free = true;  // no room layer uses the HUD's BG
     int view_left = static_cast<int>(g.extra_left);
     int view_top = info ? static_cast<int>(info->extra_top) : 0;
     if (bus && info && info->io && info->view_width > gba::GbaPpu::kScreenWidth) {
@@ -248,6 +279,7 @@ void frame(const gbarecomp::ExtendedViewFrameInfo* info) {
             for (int i = 0; i < 3; ++i) {
                 const std::uint8_t* d = level + kRoomBackgrounds + i * kBackgroundSize;
                 const int bg = u16_at(d + kBgFlags) & 3;
+                if (bg == kHudBg) hud_free = false;
                 if (dispcnt & (0x100u << bg)) prepare_layer(*bus, info->io, d, bg, g.layers[bg]);
             }
         }
@@ -281,7 +313,13 @@ void frame(const gbarecomp::ExtendedViewFrameInfo* info) {
     }
     gba::g_ws_native_view_left = view_left;
     gba::g_ws_native_view_top = view_top;
+    g.hud = g.room && hud_free;
     if (g.room) {
+        const int view_w = static_cast<int>(info->view_width), view_h = static_cast<int>(info->view_height);
+        g.hud_left = (view_w - 240) / 2 - view_left;
+        g.hud_top_band = -view_top;
+        g.hud_middle_band = (view_h - 160) / 2 - view_top;
+        g.hud_bottom_band = view_h - 160 - view_top;
         g.extra_top = view_top;
         g.extra_bottom = static_cast<int>(info->view_height) - static_cast<int>(gba::GbaPpu::kScreenHeight) - view_top;
         g.sprite_left = -view_left;

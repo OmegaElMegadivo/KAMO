@@ -22,8 +22,9 @@ runtime used up to 0.1.x was retired in 0.2.x.
   checked every frame against the screen. At a room's edge (any side) the picture slides
   instead of showing past it; menus, maps, cutscenes and rooms narrower than the view get black bars. Enemies and
   items in the margins are drawn too (the game's sprite screen limits move to the margins).
-  Checked in the hub and the title demo levels. Still to do: anchor the HUD to the screen edges
-  (at the farthest distances it can sit well above the bottom),
+  The HUD (BG1) stays put on the screen: the phone at the top edge, the ability, lives, health
+  and area name at the bottom edge. The in-game menu (F1 / R3) changes it too, while playing.
+  Checked in the hub and the title demo levels. Still to do:
   a real playthrough, and an online view policy (#18)
 - [ ] Image filters in Options: sharp pixels, smooth, HQ2x/HQ3x/HQ4x (built; not yet checked in
   the game)
