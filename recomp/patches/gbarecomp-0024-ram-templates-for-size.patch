@@ -1,0 +1,26 @@
+diff --git a/tools/gba_recompile/main.cpp b/tools/gba_recompile/main.cpp
+--- a/tools/gba_recompile/main.cpp
++++ b/tools/gba_recompile/main.cpp
+@@ -941,8 +941,22 @@ void write_body(const std::string& dir,
+         std::fprintf(f, "}\n\n");
+         }
+         const std::unordered_map<uint64_t, std::string> no_direct_names;
++        // KAMO: RAM templates (bodies kept in case the game runs a ROM routine from RAM)
++        // are most of a shard's size and nearly all of them never run, so GCC compiles the
++        // Thumb ones for size. ARM templates come first at the build's optimization level:
++        // they are few, and they are the routines a game copies to IWRAM to run fast (in
++        // KAMO a handful of them run about a thousand times a frame). The game's own
++        // functions above keep the build's optimization level too.
++        bool size_pragma = false;
++        for (int pass = 0; pass < 2; ++pass)
+         for (std::size_t i = shard; i < ram_templates.size(); i += shard_count) {
+             const auto& t = ram_templates[i];
++            if ((t.function.mode == CpuMode::Thumb) != (pass == 1)) continue;
++            if (pass == 1 && !size_pragma) {
++                size_pragma = true;
++                std::fprintf(f, "#if defined(__GNUC__) && !defined(__clang__)\n"
++                                "#pragma GCC optimize (\"Os\")\n#endif\n\n");
++            }
+             std::fprintf(f, "/* Byte-verified ROM copy from 0x%08X */\n"
+                             "void %s(void) {\n", t.function.source_addr,
+                             t.function.name.c_str());

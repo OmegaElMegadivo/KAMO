@@ -1,0 +1,51 @@
+diff --git a/src/armv4t/runtime_arm.cpp b/src/armv4t/runtime_arm.cpp
+--- a/src/armv4t/runtime_arm.cpp
++++ b/src/armv4t/runtime_arm.cpp
+@@ -15,6 +15,7 @@
+ #include <cstdlib>
+ #include <cstring>
+ #include <stdexcept>
++#include <vector>
+ #if defined(GBARECOMP_DETAILED_PHASE_PROFILE)
+ #include <chrono>
+ #endif
+@@ -934,6 +935,31 @@ struct NativeRamCache {
+ };
+ NativeRamCache g_native_ram_cache[256];
+ 
++// KAMO: GBARECOMP_RAM_TEMPLATE_LOG=<file> counts how often each RAM template runs and writes
++// "index count size thumb" lines to that file at exit (appending, so several runs add up). It
++// shows which of the templates a game really uses, before any are dropped from a build.
++struct RamTemplateLog {
++    const char* path = std::getenv("GBARECOMP_RAM_TEMPLATE_LOG");
++    std::vector<uint64_t> hits;
++    void hit(uint32_t index) {
++        if (!path) return;
++        if (hits.size() <= index) hits.resize(std::size_t(index) + 1u, 0u);
++        ++hits[index];
++    }
++    ~RamTemplateLog() {
++        if (!path || hits.empty()) return;
++        if (FILE* f = std::fopen(path, "a")) {
++            for (std::size_t i = 0; i < hits.size(); ++i)
++                if (hits[i] && i < g_native_ram_template_count)
++                    std::fprintf(f, "%zu %llu %u %u\n", i, (unsigned long long)hits[i],
++                                 g_native_ram_templates[i].size,
++                                 unsigned(g_native_ram_templates[i].thumb));
++            std::fclose(f);
++        }
++    }
++};
++RamTemplateLog g_ram_template_log;
++
+ bool guarded_code_address(uint32_t pc, bool thumb) {
+     return g_native_ram_template_count && g_runtime_ram_code_view &&
+         g_runtime_ram_code_view(pc,thumb ? 2u : 4u);
+@@ -1036,6 +1062,7 @@ const DispatchEntry* dispatch_resolve(uint32_t target_pc) {
+     uint32_t ram_base = 0;
+     if (const auto* ram = lookup_native_ram(pc, thumb, &ram_base)) {
+         const auto& t = g_native_ram_templates[ram->template_index];
++        g_ram_template_log.hit(ram->template_index);
+         // Capture placement before entering the body; nested IRQs may select
+         // another template. A resumed body derives it again from live RAM.
+         g_runtime_native_ram_base = ram_base;

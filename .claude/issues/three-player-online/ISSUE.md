@@ -1,9 +1,15 @@
 # Issue: online rooms of 3 or 4 players never start
 
-**Status:** fix in testing (see `ANALYSIS.md`). Rooms of three now launch over the host relay
-(`recomp/patches/recomp-net-0001-host-relay-without-ice.patch`) and play on one PC; a match
-across networks needs the host's UDP port to be reachable and is still to be checked by real
-players. Before the fix: two-player online rooms work; rooms of three or four fail every time.
+**Status:** resolved in 0.6.4. KAMO is built with ICE (`RNET_ENABLE_ICE=ON`) and the match
+adopts the agents the waiting room connected (`recomp/patches/gbarecomp-0012-ice-host-relay.patch`),
+so no router needs UPnP or a forwarded port. Still open: four players between real PCs over the
+internet (GitHub issue #6).
+
+History: 0.4.x launched rooms of three over the UDP host relay without ICE
+(`recomp-net-0001-host-relay-without-ice.patch`, now only the fallback of a build without ICE).
+That hub only listens, so a match failed after ~60 s whenever the host's router had no UPnP or
+forwarded port (seen with real players on 2026-11-28: "no llegas al anfitrión", exit code 1).
+Before that: two-player online rooms worked; rooms of three or four failed every time.
 **Affects:** 0.3.0, 0.3.1 and 0.3.2. The 0.3.2 fix did not work: it was released without a
 three-player test.
 **Rule from the maintainer:** test three players locally (below) before releasing any fix.

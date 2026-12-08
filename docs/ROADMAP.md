@@ -100,7 +100,10 @@ runtime used up to 0.1.x was retired in 0.2.x.
   the log
 - [ ] 60 fps with four players on a slower PC: every PC runs four consoles on one core (15.4 ms
   a frame in rollback, 10.4 in delay-sync on a Ryzen 9 5900HS). Next: a cheaper per-frame save
-  in rollback (about 5 ms of it), or delay-sync rooms with a delay controller
+  in rollback (about 5 ms of it), or delay-sync rooms with a delay controller. Running the
+  consoles on several cores is blocked for now: generated code reaches the CPU through about 26
+  process-wide globals (`g_cpu` among them, `external/gbarecomp/src/armv4t/runtime_arm.h`), so
+  each console would need its own thread-local copy, which could slow every instruction
 
 ## 3. Release
 
@@ -113,3 +116,20 @@ runtime used up to 0.1.x was retired in 0.2.x.
   built or played on either system)
 - [ ] Updates on macOS and Linux (they do not check yet; new versions come from Releases)
 - [ ] 1.0
+
+## 4. Size and upkeep
+
+- [ ] A smaller KAMO.exe (208 MB in 0.6.5, nearly all generated code). 35% of the generated
+  source is 25,137 RAM templates: ROM routines kept in case the game runs one from RAM, though
+  `game.toml` declares only two such copies. The 25,102 Thumb templates are now compiled for size
+  and the 35 ARM ones (the IWRAM routines, about a thousand calls a frame) keep full speed (patch
+  `gbarecomp-0024`): KAMO.exe 217.7 -> 198.4 MB at the same speed. `GBARECOMP_RAM_TEMPLATE_LOG=<file>`
+  (patch `gbarecomp-0023`) records which ones a run uses: 47 of 25,137 in 15,000 frames of the
+  attract demo. Next: collect that log over a full playthrough and online matches, then drop
+  the templates no run needs
+- [x] Speed check: `tools/kamo_bench.ps1` runs KAMO uncapped without a window (about 750 fps
+  alone on a Ryzen 7 9800X3D)
+- [ ] Split `recomp/src/kamo_frontend.cpp` (2,900 lines: menu, rooms, LAN, options, updater,
+  online log) into a few files, once no open branch changes it
+- [ ] Offer the general patches (widescreen window, game menu, controls, netplay pacing) to
+  GBARecomp, recomp-net and recomp-ui, so KAMO carries fewer of its 31 patches

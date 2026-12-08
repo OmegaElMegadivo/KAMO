@@ -39,7 +39,9 @@ $p = Start-Process cmake -ArgumentList "--build $BuildDir --target KAMO KAMOView
 $null = $p.Handle   # keep the handle so ExitCode is available after exit
 $minSeen = [double]::MaxValue
 while (-not $p.HasExited) {
-    $free = (Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB
+    # Available memory counts the file cache Windows hands back at once; free memory does not,
+    # and right after recompiling (856 MB of sources written) it can stop a build for nothing.
+    $free = (Get-CimInstance Win32_PerfFormattedData_PerfOS_Memory).AvailableMBytes / 1024
     if ($free -lt $minSeen) { $minSeen = $free }
     if ($free -lt $MinFreeGB) {
         Get-Process cc1plus, ninja, cmake -ErrorAction SilentlyContinue | Stop-Process -Force
