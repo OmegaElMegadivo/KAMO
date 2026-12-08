@@ -90,6 +90,14 @@ runtime used up to 0.1.x was retired in 0.2.x.
 - [ ] Even input margins between players: delay never under the link, ahead seat paced (0.6.3,
   to be checked)
 - [ ] Online rooms: everyone presses I'm ready, as in LAN rooms (0.6.3, to be checked)
+- [ ] Less input lag with two players: in rollback the delay goes down until the other player's
+  inputs arrive just in time (at least 2 frames) instead of 2 frames early, the in-game round
+  trip (which also counts each PC handling it once a frame) no longer sets a floor, and after a
+  spike the delay comes back in about 15 s (`recomp-net-0008`). A 2-player match on a 29 ms link
+  sat at delay 4-5 with no rollback in 20 minutes; on one PC two seats now settle at 2 (before:
+  5). The F readout no longer turns poor for an input one frame behind in rollback. The picture
+  already shows each frame as soon as it is computed (no vsync wait, input read within 1 ms).
+  To be checked between real PCs
 - [ ] A slow PC no longer raises everyone's input delay: a raise that buys no pace is taken back
   (three windows, one slow: the delay stays at 3 instead of climbing to 8; to be checked between
   real PCs)
@@ -100,7 +108,10 @@ runtime used up to 0.1.x was retired in 0.2.x.
   the log
 - [ ] 60 fps with four players on a slower PC: every PC runs four consoles on one core (15.4 ms
   a frame in rollback, 10.4 in delay-sync on a Ryzen 9 5900HS). Next: a cheaper per-frame save
-  in rollback (about 5 ms of it), or delay-sync rooms with a delay controller. Running the
+  in rollback (about 5 ms of it), or delay-sync rooms with a delay controller. The per-frame
+  save now reuses its buffers (`gbarecomp-0025`): four seats on one Ryzen 7 9800X3D
+  (`tools/kamo_bench.ps1 -Peers 4`) went 7.4-7.8 -> 6.0-6.7 ms a frame in rollback, about what
+  delay-sync costs (6.1-6.4); to be measured on the slower PC. Running the
   consoles on several cores is blocked for now: generated code reaches the CPU through about 26
   process-wide globals (`g_cpu` among them, `external/gbarecomp/src/armv4t/runtime_arm.h`), so
   each console would need its own thread-local copy, which could slow every instruction

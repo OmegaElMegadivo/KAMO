@@ -1,0 +1,366 @@
+diff --git a/src/gba/simulation_archive.h b/src/gba/simulation_archive.h
+--- a/src/gba/simulation_archive.h
++++ b/src/gba/simulation_archive.h
+@@ -106,6 +106,13 @@ public:
+     std::size_t remaining() const { return input_.size() - cursor_; }
+     const std::vector<std::uint8_t>& bytes() const { return output_; }
+     std::vector<std::uint8_t> take() { return std::move(output_); }
++    // Write into a buffer kept from an earlier save: its capacity is reused, so a state of
++    // megabytes is not regrown (and page-faulted in) every frame.
++    void reuse(std::vector<std::uint8_t>&& buffer) {
++        static_assert(!Reading, "reuse is a serialization operation");
++        output_ = std::move(buffer);
++        output_.clear();
++    }
+ private:
+     std::span<const std::uint8_t> input_;
+     std::size_t cursor_ = 0;
+diff --git a/src/runtime/multiplayer_session.h b/src/runtime/multiplayer_session.h
+--- a/src/runtime/multiplayer_session.h
++++ b/src/runtime/multiplayer_session.h
+@@ -48,6 +48,8 @@ public:
+     void run_until(std::uint64_t cycle);
+     std::vector<std::uint8_t> save_state() const;
+     std::vector<std::uint8_t> save_state(GbaSessionStateLayout* layout) const;
++    // The same bytes, written over out (its capacity reused; out is left empty on error).
++    void save_state_into(std::vector<std::uint8_t>& out, GbaSessionStateLayout* layout) const;
+     // Successful load atomically replaces machines; reacquire machine(id)
+     // afterwards. Failure leaves all live state and wiring untouched.
+     bool load_state(std::span<const std::uint8_t>, std::string* error);
+diff --git a/src/runtime/multiplayer_session.cpp b/src/runtime/multiplayer_session.cpp
+--- a/src/runtime/multiplayer_session.cpp
++++ b/src/runtime/multiplayer_session.cpp
+@@ -309,8 +309,16 @@ std::vector<std::uint8_t> GbaMultiplayerSession::save_state() const {
+     return save_state(nullptr);
+ }
+ std::vector<std::uint8_t> GbaMultiplayerSession::save_state(GbaSessionStateLayout* layout) const {
++    std::vector<std::uint8_t> out;
++    save_state_into(out, layout);
++    return out;
++}
++void GbaMultiplayerSession::save_state_into(std::vector<std::uint8_t>& out,
++                                            GbaSessionStateLayout* layout) const {
+     if (runtime_has_resumable_context()) throw std::logic_error("snapshot inside native dispatch");
+     gba::SimulationArchive<false> a;
++    a.reuse(std::move(out));
++    out.clear();
+     GbaSessionStateLayout ranges;
+     manifest(a, config_);
+     a(cycle_);
+@@ -328,7 +336,7 @@ std::vector<std::uint8_t> GbaMultiplayerSession::save_state(GbaSessionStateLayou
+     auto link = link_state();
+     a.vector(link,1024*1024);
+     if (layout) *layout = ranges;
+-    return a.take();
++    out = a.take();
+ }
+ bool GbaMultiplayerSession::load_state(std::span<const std::uint8_t> bytes, std::string* error) {
+     if (runtime_has_resumable_context()) {
+diff --git a/src/runtime/multiplayer_netplay.h b/src/runtime/multiplayer_netplay.h
+--- a/src/runtime/multiplayer_netplay.h
++++ b/src/runtime/multiplayer_netplay.h
+@@ -1,7 +1,6 @@
+ #pragma once
+ #include "multiplayer_session.h"
+ #include <recomp_net/rb_driver.h>
+-#include <retcomm_rbengine/snap_ring.h>
+ #include <functional>
+ #include <optional>
+ 
+@@ -105,8 +104,31 @@ public:
+     // No active driver; call after bootstrap has installed the agreed state.
+     void begin_match();
+ private:
++    // The rollback's snapshot of each recent tick (kSnapshotDepth of them, ~2.7 MB each with
++    // four consoles). Each slot keeps its buffer: freeing one and allocating another every
++    // frame got fresh pages from the OS, and filling them page-faulted every frame.
++    class SnapshotRing {
++    public:
++        explicit SnapshotRing(std::uint32_t depth) : slots_(depth) {}
++        // The emptied buffer to fill for tick (an existing snapshot of tick, a free slot, or
++        // the oldest one); nullptr if there is none. commit() makes it a snapshot.
++        std::vector<std::uint8_t>* begin_store(std::uint32_t tick);
++        void commit();
++        const std::vector<std::uint8_t>* find(std::uint32_t tick) const;
++        bool has(std::uint32_t tick) const { return find(tick) != nullptr; }
++        std::uint32_t count() const { return count_; }
++        std::uint32_t oldest() const;
++        void drop_after(std::uint32_t tick);
++        void clear();
++    private:
++        struct Slot { bool valid = false; std::uint32_t tick = 0; std::vector<std::uint8_t> data; };
++        std::vector<Slot> slots_;
++        std::uint32_t count_ = 0;
++        std::size_t head_ = 0;
++        Slot* pending_ = nullptr;
++    };
+     GbaMultiplayerSession& simulation_;
+-    RbeSnapRing* snapshots_ = nullptr;
++    SnapshotRing snapshots_{kSnapshotDepth};
+     // Serialized current state shared by the driver's digest and the next
+     // snapshot of the same boundary: one full save_state per tick, not two.
+     // Keyed by a mutation generation AND the session clock.
+@@ -114,10 +136,13 @@ private:
+     mutable std::uint64_t cached_generation_ = UINT64_MAX, cached_cycle_ = 0;
+     mutable std::vector<std::uint8_t> cached_state_;
+     mutable std::uint32_t cached_hash_ = 0;
++    mutable bool cached_hash_valid_ = false; // hashed only when the driver asks for a digest
+     mutable GbaSessionStateLayout cached_layout_;
+     mutable std::array<std::uint32_t,3> cached_parts_{};
+     mutable bool cached_parts_valid_ = false;
+     const std::vector<std::uint8_t>& current_state() const;
++    std::uint32_t current_hash() const;
++    int load_snapshot(std::uint32_t tick);
+     const std::array<std::uint32_t,3>& current_state_parts() const;
+     void mutated() { ++generation_; }
+     std::uint32_t pinned_tick_ = UINT32_MAX;
+@@ -136,8 +161,6 @@ private:
+     int save_snapshot(std::uint32_t);
+     void publish(std::uint32_t,const RNetRbFrame*,int,bool);
+     void fail(const char*);
+-    static int serialize(void*,std::uint32_t,std::uint8_t**,std::size_t*);
+     static int deserialize(void*,std::uint32_t,const std::uint8_t*,std::size_t);
+-    RbeSnapVTable snapshot_callbacks();
+ };
+ } // namespace gbarecomp
+diff --git a/src/runtime/multiplayer_netplay.cpp b/src/runtime/multiplayer_netplay.cpp
+--- a/src/runtime/multiplayer_netplay.cpp
++++ b/src/runtime/multiplayer_netplay.cpp
+@@ -62,19 +62,65 @@ GbaNetplayHost::GbaNetplayHost(GbaMultiplayerSession& simulation)
+     if (inputs_.size() > RNET_RB_MAX_SLOTS)
+         throw std::invalid_argument("session exceeds this recomp-net version's seat capacity");
+     confirmed_.state=simulation_.save_state(); // agreed cold state, before tick zero
+-    snapshots_ = rbe_snap_ring_create(kSnapshotDepth);
+-    if (!snapshots_) throw std::bad_alloc();
+ }
+ const std::vector<std::uint8_t>& GbaNetplayHost::current_state() const {
+     if (cached_generation_!=generation_ || cached_cycle_!=simulation_.cycle()) {
+         cached_generation_=UINT64_MAX; // stays invalid if serialization throws
+-        cached_parts_valid_=false;
+-        cached_state_=simulation_.save_state(&cached_layout_);
+-        cached_hash_=GbaMultiplayerSession::state_digest(cached_state_);
++        cached_parts_valid_=false; cached_hash_valid_=false;
++        simulation_.save_state_into(cached_state_,&cached_layout_);
+         cached_generation_=generation_; cached_cycle_=simulation_.cycle();
+     }
+     return cached_state_;
+ }
++std::uint32_t GbaNetplayHost::current_hash() const {
++    const auto& state=current_state();
++    if (!cached_hash_valid_) {
++        cached_hash_=GbaMultiplayerSession::state_digest(state);
++        cached_hash_valid_=true;
++    }
++    return cached_hash_;
++}
++std::vector<std::uint8_t>* GbaNetplayHost::SnapshotRing::begin_store(std::uint32_t tick) {
++    // Slot choice as rbengine's snap ring: the tick's own slot, else the first free one from
++    // head, else the oldest tick's.
++    Slot* slot=nullptr;
++    for (auto& s:slots_) if (s.valid && s.tick==tick) { slot=&s; break; }
++    if (!slot && count_<slots_.size()) {
++        for (std::size_t i=0;i<slots_.size();++i) {
++            const std::size_t index=(head_+i)%slots_.size();
++            if (!slots_[index].valid) { slot=&slots_[index]; head_=(index+1)%slots_.size(); break; }
++        }
++    }
++    if (!slot) {
++        std::uint32_t oldest=UINT32_MAX;
++        for (auto& s:slots_) if (s.valid && s.tick<=oldest) { oldest=s.tick; slot=&s; }
++        if (!slot) return nullptr;
++        head_=(std::size_t(slot-slots_.data())+1)%slots_.size();
++    }
++    if (slot->valid) { slot->valid=false; --count_; }
++    slot->tick=tick; slot->data.clear(); pending_=slot;
++    return &slot->data;
++}
++void GbaNetplayHost::SnapshotRing::commit() {
++    if (!pending_) return;
++    pending_->valid=true; ++count_; pending_=nullptr;
++}
++const std::vector<std::uint8_t>* GbaNetplayHost::SnapshotRing::find(std::uint32_t tick) const {
++    for (const auto& s:slots_) if (s.valid && s.tick==tick) return &s.data;
++    return nullptr;
++}
++std::uint32_t GbaNetplayHost::SnapshotRing::oldest() const {
++    std::uint32_t oldest=0; bool any=false;
++    for (const auto& s:slots_) if (s.valid && (!any || s.tick<oldest)) { oldest=s.tick; any=true; }
++    return oldest;
++}
++void GbaNetplayHost::SnapshotRing::drop_after(std::uint32_t tick) {
++    for (auto& s:slots_) if (s.valid && s.tick>tick) { s.valid=false; --count_; }
++}
++void GbaNetplayHost::SnapshotRing::clear() {
++    for (auto& s:slots_) s.valid=false;
++    count_=0; head_=0; pending_=nullptr;
++}
+ const std::array<std::uint32_t,3>& GbaNetplayHost::current_state_parts() const {
+     const auto& state=current_state();
+     if (!cached_parts_valid_) {
+@@ -86,12 +132,23 @@ const std::array<std::uint32_t,3>& GbaNetplayHost::current_state_parts() const {
+ void GbaNetplayHost::pin_checkpoint(std::uint32_t tick) {
+     pinned_tick_=tick; pinned_state_.clear();
+ }
+-GbaNetplayHost::~GbaNetplayHost() { rbe_snap_ring_destroy(snapshots_); }
++GbaNetplayHost::~GbaNetplayHost() = default;
+ int GbaNetplayHost::save_snapshot(std::uint32_t tick) {
+-    auto v=snapshot_callbacks();
+-    if (!rbe_snap_ring_save(snapshots_,tick,&v)) return 0;
+     try {
+-        std::erase_if(snapshot_ticks_,[&](auto t) { return !rbe_snap_ring_has(snapshots_,t); });
++        if (tick != next_tick_) throw std::logic_error("snapshot tick is not the simulation boundary");
++        gba::SimulationArchive<false> archive;
++        archive.identity(kSnapshotHeader); archive.identity(tick); archive(checkpoint_request_tick_);
++        // Header, then the state bytes verbatim (SimulationArchive::blob is unframed).
++        const auto& header = archive.bytes();
++        const auto& state = current_state();
++        auto* buffer = snapshots_.begin_store(tick);
++        if (!buffer) return 0;
++        buffer->insert(buffer->end(),header.begin(),header.end());
++        buffer->insert(buffer->end(),state.begin(),state.end());
++        snapshots_.commit();
++    } catch (const std::exception& e) { fail(e.what()); return 0; }
++    try {
++        std::erase_if(snapshot_ticks_,[&](auto t) { return !snapshots_.has(t); });
+         if (std::find(snapshot_ticks_.begin(),snapshot_ticks_.end(),tick)==snapshot_ticks_.end())
+             snapshot_ticks_.push_back(tick);
+         return 1;
+@@ -103,7 +160,7 @@ bool GbaNetplayHost::retain_confirmed(std::uint32_t through) {
+     const auto boundary=through+1;
+     std::uint32_t best=confirmed_.next_tick;
+     for (auto tick:snapshot_ticks_)
+-        if (tick>best && tick<=boundary && rbe_snap_ring_has(snapshots_,tick)) best=tick;
++        if (tick>best && tick<=boundary && snapshots_.has(tick)) best=tick;
+     try {
+         if (next_tick_==boundary && next_tick_>best) {
+             auto state=simulation_.save_state();
+@@ -111,11 +168,10 @@ bool GbaNetplayHost::retain_confirmed(std::uint32_t through) {
+             return true;
+         }
+         if (best<=confirmed_.next_tick) return false;
+-        std::size_t size=0;
+-        const auto* data=rbe_snap_ring_peek(snapshots_,best,&size);
++        const auto* data=snapshots_.find(best);
+         if (!data) throw std::logic_error("confirmed snapshot disappeared");
+         std::uint32_t request;
+-        const auto bytes=snapshot_state({data,size},best,request);
++        const auto bytes=snapshot_state(*data,best,request);
+         std::vector<std::uint8_t> state(bytes.begin(),bytes.end());
+         confirmed_={best,std::move(state)};
+         return true;
+@@ -145,11 +201,9 @@ bool GbaNetplayHost::checkpoint_unchanged(const GbaConfirmedCheckpoint& checkpoi
+ bool GbaNetplayHost::copy_state_at(std::uint32_t tick,std::vector<std::uint8_t>& state) const {
+     if (tick==next_tick_) state=simulation_.save_state();
+     else {
+-        std::size_t size=0;
+-        const auto* data=rbe_snap_ring_peek(snapshots_,tick,&size);
+-        if (data) {
++        if (const auto* data=snapshots_.find(tick)) {
+             std::uint32_t request;
+-            const auto bytes=snapshot_state({data,size},tick,request);
++            const auto bytes=snapshot_state(*data,tick,request);
+             state.assign(bytes.begin(),bytes.end());
+         }
+         else if (tick==pinned_tick_ && !pinned_state_.empty()) state=pinned_state_;
+@@ -164,7 +218,7 @@ void GbaNetplayHost::begin_match() {
+     pinned_state_.clear(); // a planned boundary (pinned_tick_) survives
+     next_tick_=0; published_=replaying_=lobby_requested_=false;
+     output_ready_=false; simulation_.discard_audio_output();
+-    error_.clear(); snapshot_ticks_.clear(); rbe_snap_ring_clear(snapshots_);
++    error_.clear(); snapshot_ticks_.clear(); snapshots_.clear();
+     checkpoint_request_tick_=UINT32_MAX; published_checkpoint_request_=false;
+     confirmed_={0,std::move(state)};
+     std::fill(inputs_.begin(),inputs_.end(),0);
+@@ -174,24 +228,10 @@ void GbaNetplayHost::fail(const char* message) {
+     lobby_requested_ = true;
+     output_ready_=false; simulation_.discard_audio_output();
+ }
+-RbeSnapVTable GbaNetplayHost::snapshot_callbacks() { return {this,serialize,deserialize}; }
+-int GbaNetplayHost::serialize(void* ctx,std::uint32_t tick,std::uint8_t** out,std::size_t* size) {
+-    auto& h = host(ctx);
+-    try {
+-        if (tick != h.next_tick_) throw std::logic_error("snapshot tick is not the simulation boundary");
+-        gba::SimulationArchive<false> archive;
+-        archive.identity(kSnapshotHeader); archive.identity(tick); archive(h.checkpoint_request_tick_);
+-        // Header, then the state bytes verbatim (SimulationArchive::blob is
+-        // unframed): build the ring's buffer in place from the shared copy.
+-        const auto& header = archive.bytes();
+-        const auto& state = h.current_state();
+-        auto* data = static_cast<std::uint8_t*>(std::malloc(header.size()+state.size()));
+-        if (!data) return 0;
+-        std::memcpy(data,header.data(),header.size());
+-        std::memcpy(data+header.size(),state.data(),state.size());
+-        *out = data; *size = header.size()+state.size();
+-        return 1;
+-    } catch (const std::exception& e) { h.fail(e.what()); return 0; }
++int GbaNetplayHost::load_snapshot(std::uint32_t tick) {
++    const auto* data=snapshots_.find(tick);
++    if (!data || data->empty()) return 0;
++    return deserialize(this,tick,data->data(),data->size());
+ }
+ int GbaNetplayHost::deserialize(void* ctx,std::uint32_t tick,const std::uint8_t* data,std::size_t size) {
+     auto& h = host(ctx);
+@@ -268,14 +308,14 @@ bool GbaNetplayHost::take_output(std::size_t seat,GbaNetplayOutput& out) {
+ RNetRbHost GbaNetplayHost::callbacks() {
+     RNetRbHost result{}; result.ctx = this;
+     result.snap_save = [](void* c,std::uint32_t t) { return host(c).save_snapshot(t); };
+-    result.snap_load = [](void* c,std::uint32_t t) { auto& h=host(c); auto v=h.snapshot_callbacks(); return rbe_snap_ring_load(h.snapshots_,t,&v); };
+-    result.snap_has = [](void* c,std::uint32_t t) { return rbe_snap_ring_has(host(c).snapshots_,t); };
++    result.snap_load = [](void* c,std::uint32_t t) { return host(c).load_snapshot(t); };
++    result.snap_has = [](void* c,std::uint32_t t) { return host(c).snapshots_.has(t) ? 1 : 0; };
+     result.snap_oldest = [](void* c,std::uint32_t* t) {
+-        auto* ring=host(c).snapshots_; if (!rbe_snap_ring_count(ring)) return 0;
+-        *t=rbe_snap_ring_oldest_tick(ring); return 1;
++        const auto& ring=host(c).snapshots_; if (!ring.count()) return 0;
++        *t=ring.oldest(); return 1;
+     };
+     result.snap_drop_after = [](void* c,std::uint32_t t) {
+-        auto& h=host(c); rbe_snap_ring_drop_after(h.snapshots_,t);
++        auto& h=host(c); h.snapshots_.drop_after(t);
+         std::erase_if(h.snapshot_ticks_,[&](auto tick) { return tick>t; });
+         if (h.pinned_tick_>t && h.pinned_tick_!=UINT32_MAX) h.pinned_state_.clear();
+     };
+@@ -286,12 +326,12 @@ RNetRbHost GbaNetplayHost::callbacks() {
+     result.resim_begin = [](void* c) { auto& h=host(c); h.replaying_=true; h.output_ready_=false; h.simulation_.discard_audio_output(); };
+     result.resim_end = [](void* c) { auto& h=host(c); h.simulation_.discard_audio_output(); h.replaying_=false; };
+     result.digest_master = [](void* c) -> std::uint32_t {
+-        try { auto& h=host(c); h.current_state(); return h.with_control_digest(h.cached_hash_); }
++        try { auto& h=host(c); return h.with_control_digest(h.current_hash()); }
+         catch (const std::exception& e) { host(c).fail(e.what()); return 0; }
+     };
+     result.digest_parts = [](void* c,RNetRbDigestParts* p) {
+         *p = {};
+-        try { auto& h=host(c); h.current_state(); p->master=h.with_control_digest(h.cached_hash_); const auto& parts=h.current_state_parts();
++        try { auto& h=host(c); p->master=h.with_control_digest(h.current_hash()); const auto& parts=h.current_state_parts();
+               for (unsigned i=0;i<3;++i) p->part[i]=parts[i];
+               p->part[2]=h.with_control_digest(p->part[2]); }
+         catch (const std::exception& e) { host(c).fail(e.what()); }
+diff --git a/src/runtime/multiplayer_runner.cpp b/src/runtime/multiplayer_runner.cpp
+--- a/src/runtime/multiplayer_runner.cpp
++++ b/src/runtime/multiplayer_runner.cpp
+@@ -335,7 +335,7 @@ int run(const GbaNetplayLaunch& launch,const GbaNetplayBoot& boot) {
+         if (net.rtt_n) std::snprintf(ping, sizeof(ping), "avg %u max %u ms", unsigned(net.rtt_sum / net.rtt_n), net.rtt_max);
+         char line[360];
+         std::snprintf(line, sizeof(line),
+-            "net %s %us: fps avg %.1f min %.1f | input margin avg %.1f min %d frames | ping %s "
++            "net %s %us: fps avg %.1f min %.1f | input margin avg %.1f min %d frames | round trip in game %s "
+             "| delay %d | rollback %llu frames (%.1f/s) | freezes %u (longest wait %u ms) | seconds fair %u poor %u",
+             when, net.seconds, net.fps_sum / net.seconds, net.fps_min,
+             net.w_lead_n ? double(net.w_lead_sum) / net.w_lead_n : 0.0, net.w_lead_n ? net.w_lead_min : 0,
+@@ -485,9 +485,14 @@ int run(const GbaNetplayLaunch& launch,const GbaNetplayBoot& boot) {
+                 // about 15 this PC is the one slowing the room down, whatever the connection.
+                 const double frame_ms = net.sec_n ? net.sec_ms / net.sec_n : 0.0;
+                 net.sec_ms = 0; net.sec_n = 0;
+-                const int quality = (rtt > 160 || stalls >= 2 || fps < 50 || frame_ms >= 16.0 || (have_lead && lead_min < 0)) ? 2 :
++                // KAMO: in rollback an input a frame behind is predicted and, if wrong, replayed:
++                // the delay controller now aims for inputs that arrive just in time, so a
++                // margin of -1 is the norm there, not a poor link. The rollbacks and waits it
++                // causes are judged on their own (replayed, stalls, fps).
++                const int lead_poor = launch.rollback ? -2 : 0, lead_fair = launch.rollback ? -2 : 0;
++                const int quality = (rtt > 160 || stalls >= 2 || fps < 50 || frame_ms >= 16.0 || (have_lead && lead_min < lead_poor)) ? 2 :
+                                     (rtt > 80 || stalls >= 1 || replayed > 20 || fps < 57 || frame_ms >= 14.5 ||
+-                                     (have_lead && lead_min == 0)) ? 1 : 0;
++                                     (have_lead && lead_min == lead_fair)) ? 1 : 0;
+                 char text[144];
+                 if (rtt) std::snprintf(text, sizeof(text), "ping %u ms | delay %d | margin %d | rollback %llu/s | this PC %.0f ms%s",
+                                        rtt, int(st.delay), lead_min, static_cast<unsigned long long>(replayed),

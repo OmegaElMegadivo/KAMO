@@ -50,7 +50,12 @@ start in rollback at every size. Both modes work at every size.
 **Input delay.** From the menu, the host's delay starts from the room's pings: it must cover the
 slowest path an input takes, which with three or four players is guest → host → guest. The
 lobby measures pings through its server, so the start errs high; recomp-net's delay controller
-then lowers it within seconds and raises it when inputs arrive late. A delay fixed in
+then lowers it within seconds and raises it when inputs arrive late. In a two-player rollback
+match it lowers the delay until the other player's inputs arrive just in time (at least 2
+frames) and lets rollback absorb a frame that comes late; after a spike it comes back down in
+about 15 seconds (`recomp/patches/recomp-net-0008-two-player-rollback-delay.patch`). The round
+trip online.log reports during a match also counts each PC handling it once a frame, so it reads
+higher than the lobby's ping (29-46 ms in game on a link the lobby measured at 10). A delay fixed in
 **Options > Online** turns that controller off for the match (`RBE_RB_AUTO_DELAY=0`).
 
 ### Starting and saving a match
@@ -119,8 +124,8 @@ The lobby server picks the route when the host starts:
   (`recomp/patches/recomp-net-0001-host-relay-without-ice.patch`).
 - **Input delay**: the match starts at no more than 7 frames (the lobby's ping runs through its
   server and overstates a direct link), and the delay controller may climb to 10 frames with
-  three or four players (`recomp/patches/recomp-net-0003-delay-cap.patch`). It never lowers the
-  delay under the link's round trip plus two frames, and a seat whose lead sits two frames under
+  three or four players (`recomp/patches/recomp-net-0003-delay-cap.patch`). With three or four
+  players it never lowers the delay under the link's round trip plus two frames, and a seat whose lead sits two frames under
   what the link allows is paced like one past the confirmed inputs: real matches had one player
   at margin 0 (stalling, 56-57 fps) and another at 12, whatever the delay. It also raises the
   delay when a 5 s window spent 5 % of its time waiting on rows, however small each wait: a
