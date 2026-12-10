@@ -5,7 +5,7 @@
 <h1 align="center">KAMO</h1>
 
 <p align="center">
-  <b>KAMO = Kirby & The Amazing Mirror + Online</b><br>
+  <b>Kirby & The Amazing Mirror + Online</b><br>
   The game recompiled to run natively on PC, with online co-op for up to four players.
 </p>
 
