@@ -2,4 +2,10 @@ blank_issues_enabled: false
 contact_links:
   - name: How to play
     url: https://github.com/OmegaElMegadivo/KAMO#playing
-    about: Supported ROM, BIOS setup, online rooms and continuing a match.
+    about: Supported ROM, setup, online rooms and continuing a match.
+  - name: Questions and finding players
+    url: https://github.com/OmegaElMegadivo/KAMO/discussions
+    about: Ask for help, share ideas, or find people to play with.
+  - name: Security problem
+    url: https://github.com/OmegaElMegadivo/KAMO/security/advisories/new
+    about: Report it privately, not in a public issue.

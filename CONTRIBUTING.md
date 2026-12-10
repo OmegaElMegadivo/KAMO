@@ -1,6 +1,23 @@
 # Contributing to KAMO
 
-Thanks for helping! This page covers setup, testing and the rules every change follows.
+Thanks for helping! This page covers setup, testing and the rules every change follows. Be kind:
+see the [code of conduct](CODE_OF_CONDUCT.md). Report security problems privately
+([SECURITY.md](SECURITY.md)).
+
+## Ways to help
+
+You don't have to write code:
+
+- **Play and report.** Play the whole game (#10), or check one of the features in #37 that are
+  built but nobody has checked yet (a real gamepad, the image filters, a laptop with two graphics
+  cards, online between real PCs). Tick the box or open a bug report with what you saw.
+- **Linux and macOS.** Build and play on either one (#8).
+- **Code.** Issues labelled
+  [good first issue](https://github.com/OmegaElMegadivo/KAMO/labels/good%20first%20issue) are
+  a good start; [#38](https://github.com/OmegaElMegadivo/KAMO/issues/38) lists what 1.0 needs.
+  Say in the issue that you are taking it, so two people don't do the same work.
+- **Questions and match-ups** go to [Discussions](https://github.com/OmegaElMegadivo/KAMO/discussions),
+  not issues.
 
 ## Ground rules
 
@@ -18,7 +35,12 @@ into the git-ignored `generated/` folder, and builds `KAMO.exe`. Keep your ROM o
 repository, or inside `local/` (git-ignored). No BIOS is needed.
 
 On Windows, `tools/kamo_build.ps1` builds `KAMO` and `KAMOViewProbe` and stops the build if free
-memory runs low (the generated code needs about 2 GB per compile job). On Linux and macOS,
+memory runs low (the generated code needs about 2 GB per compile job).
+
+What to expect: the recompiler writes about 850 MB of C++ into `generated/`, and the first build
+of it takes 15-30 minutes with 4-6 compile jobs (16 GB of RAM is enough at `-Jobs 4`; use fewer
+with less). Later builds only recompile what changed. Changes to KAMO's menu (`recomp/src/`)
+rebuild in a minute or two. On Linux and macOS,
 `tools/kamo_build.sh` does the same (`--rom <file>` recompiles your ROM first).
 
 ## Tests
@@ -85,6 +107,13 @@ Keep them small, and prefer proposing the change upstream.
 
 ## Pull requests
 
-- One topic per pull request, with a short description of what changed and how you tested it.
+- One topic per pull request, with a short description of what changed and how you tested it
+  (the pull request template asks for it).
 - Run `tools/kamo_test.ps1` before sending; include the results.
 - Update `docs/ROADMAP.md` when a roadmap item changes.
+- `main` only changes through pull requests: each needs the **Checks** workflow to pass and a
+  maintainer's approval. Checks run on GitHub's machines without the ROM. They confirm the
+  change adds no game content or secrets, that every patch in `recomp/patches/` still applies,
+  and that the tool scripts parse. They cannot run the game, so your local test results are what
+  shows it works.
+- Maintainers review when they can. A small, focused pull request gets reviewed sooner.
